@@ -290,15 +290,9 @@ agx merge -f InvoiceTest
 
 ---
 
-## 6. Design & Quality Gates (Public UI & Frontend Skills)
+## 6. Design & Quality Gates (Public UI)
 
-When building frontend UI, `frontend-engineer` routes design work through Agentix's cross-agent skills inside `.agents/skills/` (compatible with **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **OpenCode**, and **GitHub Copilot**):
-- **`impeccable`** (`.agents/skills/impeccable/SKILL.md`): Design direction, mode selection (`Persuade`, `Operate`, `Read`, `Experience`), `craft-floor.md`, and refinement verbs (`audit`, `critique`, `polish`, `harden`, `typeset`, `layout`).
-- **`hallmark`** (`.agents/skills/hallmark/SKILL.md`): New editorial/landing pages & redesigns — The Floor anti-slop discipline and `sloplint.mjs`.
-- **`design-taste-frontend`** (`tasteskill`, `.agents/skills/design-taste-frontend/SKILL.md`): Trade-calibrated palettes/layouts, local component/photo kits, `copy-lint.mjs`, and `gate.mjs`.
-- **`unslop`** (`.agents/skills/unslop/SKILL.md` + `AGENTIX.md`): 9-pass visual de-slopping and `signs.md` audits.
-
-Agentix enforces 6 quality gates and anti-AI-slop rules on public UI (`--track public`):
+When building public-facing pages (`--track public`), Agentix enforces 6 quality gates and anti-AI-slop rules:
 1. **Gates 1–4 (Design):** Discovery → Visual Direction → Design Tokens (`.agentix/docs/ui-refactor.md`) → Wireframes.
 2. **Gate 5 (Code):** Zero N+1 queries, transactions, indexes, adversarial tests, zero dead `#` links, responsive down to `375px`.
-3. **Gate 6 (Visual QA):** Playwright captures (`agx vqa`) + skill-driven craft audits (`unslop`, `impeccable`, `hallmark`) to eliminate generic purple/cyan gradients, floating glass cards, and decorative `✨` clutter.
+3. **Gate 6 (Visual QA + `unslop`):** Playwright captures (`agx vqa`) + `.agents/skills/unslop` craft audit to eliminate generic purple/cyan gradients, floating glass cards, and decorative `✨` clutter.

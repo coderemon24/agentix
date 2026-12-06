@@ -14,6 +14,6 @@
    - `agx p -m "<msg>"`: Push to GitHub.
 
 3. **Design & Anti-Slop**:
-   - Canonical skills live in `.agents/skills/` (`impeccable`, `hallmark`, `design-taste-frontend`, `unslop`); `frontend-engineer` loads the matching skill on demand.
-   - Strict 4-tier typography scale and asymmetric 60/40 layouts where appropriate.
+   - Strict 4-tier typography scale.
+   - Asymmetric 60/40 layouts with floating anchor badges.
    - No generic purple/cyan gradients, floating glass cards, or fake sparkle badges.

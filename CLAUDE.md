@@ -6,8 +6,8 @@ Project governed by **Agentix** (`agx`) across isolated worktrees (`../<project>
 1. Read `.agentix/CODEBASE_MAP.md` (refresh with `agx map`) instead of scanning folders.
 2. Read ONLY the matching priority spec in `.agentix/specs/` (never load full multi-module requirements docs).
 3. In chat, use `/agx-micro` (`run_workflow` with 3–5 fresh micro-sessions, `model="flash"` for schema/models/CRUD views, `model="inherit"` for planning/services/debugging). From CLI, use `agx micro -c <change> -p "<prompt>"`.
-4. Admin modules extend `layouts.admin` (`@section('admin-content')`, `<x-admin.*>`, Bootstrap 5 / project utilities) — skip public-portal `ui-refactor.md` bloat (optionally apply `.agents/skills/impeccable` `Operate` mode).
-5. Public & custom frontend UI modules use `.agents/skills/` (`impeccable`, `hallmark`, `design-taste-frontend`, and `unslop` via `.agents/skills/unslop/AGENTIX.md`) alongside `ui-refactor.md` + `DESIGN_TOKENS.md` — read only the needed skill on demand.
+4. Admin modules extend `layouts.admin` (`@section('admin-content')`, `<x-admin.*>`, Bootstrap 5 / project utilities) — skip public-portal `ui-refactor.md` bloat.
+5. Public UI modules follow `ui-refactor.md` + `DESIGN_TOKENS.md`; for an existing screen that still reads AI-generated, run `.agents/skills/unslop/SKILL.md` following `.agents/skills/unslop/AGENTIX.md`.
 
 ## Core `agx` Commands
 - `agx map` | `agx specs`: Refresh codebase map / split priority specs (0 LLM tokens).
