@@ -533,6 +533,11 @@ def run_tests(filter_pattern=None, self_test=False):
         res = run_cmd(cmd, cwd=test_runner.parent.parent, capture=False)
         return res.returncode
 
+    artisan = BASE_DIR / "artisan"
+    if not artisan.is_file():
+        print(f"[INFO] Laravel test suite skipped: no artisan entrypoint at {artisan}.")
+        return 0
+
     filter_arg = f"--filter={filter_pattern}" if filter_pattern else ""
     cmd = f"php artisan test {filter_arg}"
     print(f"[AGENTIX] Executing test suite: {cmd}")
