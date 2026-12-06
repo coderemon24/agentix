@@ -58,6 +58,7 @@ your-project/
 │   ├── docs/                         # DOCUMENTATION.md, UI-Mandatory.md, ui-refactor.md, etc.
 │   ├── specs/
 │   ├── plans/
+│   ├── qa/                           # SQA reports (QA_REPORT.md) & E2E smoke JSON
 │   └── visual-qa/screenshots/
 ├── .claude/CLAUDE.md
 ├── .cursor/rules/agentix.mdc
@@ -94,6 +95,7 @@ Agentix commands are short, developer-friendly, and support 1-letter aliases:
 | `agx run-parallel -b "..." -f "..."` | **`agx run -b "..." -f "..."`** | Launches Backend and Frontend engineers concurrently in isolated worktrees. |
 | `agx review` | **`agx diff`** | Shows exact git diffs of `agent/backend` and `agent/frontend` against `main`. |
 | `agx test -f <filter>` | **`agx t -f <filter>`** | Executes automated test suite with optional filter. |
+| `agx qa [-u <URL>] [-c <name>]` | **`agx sqa`** | Runs on-demand Playwright E2E smoke, tests, and `sqa-engineer` audit. |
 | `agx visual-qa -u <URL>` | **`agx vqa -u <URL>`** | Launches Playwright and captures 375px, 768px, 1440px screenshots. |
 | `agx integrate -f <filter>` | **`agx merge -f <filter>`** | Merges verified worker branches into `main` after test gates pass. |
 | `agx push -m "<message>"` | **`agx p -m "<msg>"`** | Formulates Conventional Commit and pushes to `origin main`. |
@@ -144,6 +146,7 @@ Agentix commands are short, developer-friendly, and support 1-letter aliases:
 | **`backend-engineer`** | `../<project>-backend` | `agent/backend` | `app/`, `database/`, `routes/`, `tests/` | Never touches frontend views, HTML, or CSS. |
 | **`frontend-engineer`** | `../<project>-frontend` | `agent/frontend` | `resources/views/`, `public/assets/` | Never touches backend models, DB, or routes. |
 | **`visual-qa`** | Root workspace | `main` | `tests/visual-qa/`, screenshots, reports | Never touches application business logic. |
+| **`sqa-engineer`** | Root workspace | `main` | `tests/qa/`, QA tests, `.agentix/qa/` | Never edits production app/UI code (`app/`, `routes/`, `views/`). |
 
 ---
 
