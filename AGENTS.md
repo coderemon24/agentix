@@ -23,7 +23,7 @@ Whenever the user asks to develop a full Priority or multi-file module (via chat
    - Run slices in fresh contexts via `run_workflow` (`agent()` with strict short JSON `schema` + `model="flash"` for migrations, models, FormRequests, and standard Admin CRUD Blade views; `model="inherit"` for planning, complex services, and debugging).
 3. **Separate Admin vs Public Frontend Tracks:**
    - **Admin Track (`/admin/*`)**: Follow the concise Admin Blade Contract (`@extends('layouts.admin')`, `@section('admin-content')`, `<x-admin.page-header>`, Bootstrap 5 / project utilities). Do NOT load public-portal `ui-refactor.md` or `DESIGN_TOKENS.md`.
-   - **Public Track**: Follow existing portal views, `DESIGN_TOKENS.md`, `ui-refactor.md` (7 Master Recipes), responsive 375px+ layout, zero dead buttons/links, and anti-AI-slop rules. When a screen still reads AI-generated, run `.agents/skills/unslop` (audit `references/signs.md` + nine craft passes following `.agents/skills/unslop/AGENTIX.md`).
+   - **Public Track**: Follow existing portal views, `DESIGN_TOKENS.md`, `ui-refactor.md` (7 Master Recipes), responsive 375px+ layout, zero dead buttons/links, and anti-AI-slop rules. The `frontend-engineer` routes UI design & polish through `.agents/skills/` (`impeccable`, `hallmark`, `design-taste-frontend`, and `unslop` following `.agents/skills/unslop/AGENTIX.md`) — load only the matching skill on demand.
 4. **Targeted Tests & Compact Reporting:**
    - Iterate with `php artisan test --filter=<ModuleTest>` (not full suite on every tweak).
    - Subagents return compact `path:line` + test status summaries only.
