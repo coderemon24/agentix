@@ -41,7 +41,7 @@ class TestExportProduction(unittest.TestCase):
                     self.assertFalse(name.startswith("tests/"), f"Test files leaked into production zip: {name}")
                     self.assertFalse("agx" in name and name != "package.json", f"Orchestrator executable leaked: {name}")
                     self.assertNotIn(name, [
-                        "AGENTS.md", "USER_MANUAL.md", "CLAUDE.md",
+                        "AGENTS.md", "DOCUMENTATION.md", "USER_MANUAL.md", "CLAUDE.md",
                         "UI-Mandatory.md", "ui-refactor.md", "gitcommit.md",
                         "install.ps1", "install.sh", ".orchestrator.json"
                     ])

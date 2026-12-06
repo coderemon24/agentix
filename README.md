@@ -27,10 +27,45 @@ When building modern web applications with AI assistants, asking a single agent 
 
 ---
 
-## ⚡ 1-Minute Quick Start
+## ⚡ 1-Minute Quick Start (via npm — Zero Root Clutter)
 
-### Option A: One-Line Install (Recommended)
+### Option A: Global npm Install (Recommended)
+```bash
+# Install once globally from GitHub (or npm)
+npm install -g git+https://github.com/coderemon24/agentix.git
 
+# Inside any project folder, initialize Agentix cleanly
+cd your-project
+agx init
+```
+
+### Option B: Project DevDependency / `npx`
+```bash
+npm install --save-dev git+https://github.com/coderemon24/agentix.git
+npx agx init
+```
+
+### Organized Workspace Layout (No Root Clutter!)
+`agx init` keeps your project root clean — all tooling, docs, and IDE rules live inside dedicated dot-folders:
+```text
+your-project/
+├── AGENTS.md                         # Single universal agent entrypoint
+├── .agents/                          # Agents, skills, templates, workflows
+├── .agentix/                         # Config, codebase map, specs, plans, docs, visual QA
+│   ├── config.json
+│   ├── CODEBASE_MAP.md
+│   ├── docs/                         # DOCUMENTATION.md, UI-Mandatory.md, ui-refactor.md, etc.
+│   ├── specs/
+│   ├── plans/
+│   └── visual-qa/screenshots/
+├── .claude/CLAUDE.md
+├── .cursor/rules/agentix.mdc
+├── .windsurf/rules/agentix.md
+└── .github/copilot-instructions.md
+```
+> Already have an older messy install with scattered root files? Run **`agx tidy`** (or `agx init --clean`) to move everything cleanly into `.agentix/` and IDE dot-folders.
+
+### Option C: One-Line Shell Install
 **Windows (PowerShell):**
 ```powershell
 irm https://raw.githubusercontent.com/coderemon24/agentix/main/install.ps1 | iex
@@ -41,18 +76,6 @@ irm https://raw.githubusercontent.com/coderemon24/agentix/main/install.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/coderemon24/agentix/main/install.sh | bash
 ```
 
-### Option B: Clone into Any Project
-```bash
-# In your existing project root
-git clone https://github.com/coderemon24/agentix.git .agentix-temp
-cp -r .agentix-temp/.agents .agentix-temp/scripts .agentix-temp/tests .
-cp .agentix-temp/agx* .agentix-temp/AGENTS.md .agentix-temp/USER_MANUAL.md .agentix-temp/CLAUDE.md .agentix-temp/.cursorrules .
-rm -rf .agentix-temp
-
-# Initialize worktrees & branches
-agx init
-```
-
 ---
 
 ## 🛠️ Fast Command Cheat Sheet (`agx` vs `opsx`)
@@ -61,7 +84,10 @@ Agentix commands are short, developer-friendly, and support 1-letter aliases:
 
 | Command | Shorthand | What It Does |
 | :--- | :--- | :--- |
-| `agx init` | — | Automatically creates Git branches and worktrees in 3 seconds. |
+| `agx init` | — | Scaffolds organized `.agentix/` & `.agents/` layout, Git branches, and worktrees. |
+| `agx tidy` | **`agx organize`** | Cleans up legacy scattered root Agentix files into `.agentix/` and IDE folders. |
+| `agx map` / `agx specs` | — | Generates `.agentix/CODEBASE_MAP.md` or splits modular `.agentix/specs/`. |
+| `agx micro -c <name> -p "..."` | — | Runs token-optimized tiered micro-session pipeline. |
 | `agx status` | **`agx st`** | Inspects all worktrees, active branches, and git changes. |
 | `agx sync` | — | Merges latest `main` into all agent worktree branches. |
 | `agx run-parallel -b "..." -f "..."` | **`agx run -b "..." -f "..."`** | Launches Backend and Frontend engineers concurrently in isolated worktrees. |

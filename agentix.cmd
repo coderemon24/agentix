@@ -4,7 +4,7 @@ SETLOCAL EnableDelayedExpansion
 :: 1. Check if scripts\agx.py exists in current directory
 IF EXIST "%CD%\scripts\agx.py" (
     python "%CD%\scripts\agx.py" %*
-    EXIT /B %ERRORLEVEL%
+    EXIT /B !ERRORLEVEL!
 )
 
 :: 2. Walk up parent directories to find scripts\agx.py

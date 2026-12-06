@@ -1,12 +1,36 @@
 {
   "name": "agentix",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Universal Multi-Agent Orchestration & Staged AI Design System Architecture across Isolated Git Worktrees",
   "type": "module",
   "main": "bin/agx.js",
   "bin": {
-    "agx": "./bin/agx.js",
-    "agentix": "./bin/agx.js"
+    "agx": "./bin/agx.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "tests/visual-qa/capture-screenshots.js",
+    "tests/visual-qa/fixtures/",
+    ".agents/",
+    ".cursor/",
+    ".github/copilot-instructions.md",
+    ".windsurfrules",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "DOCUMENTATION.md",
+    "CONVENTIONS.md",
+    "UI-Mandatory.md",
+    "ui-refactor.md",
+    "gitcommit.md",
+    "README.md",
+    "LICENSE",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "!**/.DS_Store"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
   },
   "scripts": {
     "init": "node ./bin/agx.js init",
@@ -38,8 +62,10 @@
     "url": "https://github.com/coderemon24/agentix/issues"
   },
   "homepage": "https://github.com/coderemon24/agentix#readme",
-  "devDependencies": {
-    "@playwright/test": "^1.40.0",
+  "dependencies": {
     "playwright": "^1.40.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.40.0"
   }
 }
