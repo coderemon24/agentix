@@ -1,4 +1,4 @@
-﻿# Agentix (agx) — Windows Installer (npm-first, Organized Layout)
+# Agentix (agx) — Windows Installer (npm-first, Organized Layout)
 # Usage: irm https://raw.githubusercontent.com/coderemon24/agentix/main/install.ps1 | iex
 
 Write-Host "======================================================================" -ForegroundColor Cyan
