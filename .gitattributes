@@ -9,14 +9,23 @@
 #   git archive -o release-clean.zip HEAD
 # ==============================================================================
 
+# Cross-platform CLI line endings (required for #!/usr/bin/env node & bash)
+bin/*.js                text eol=lf
+agx                     text eol=lf
+agentix                 text eol=lf
+*.sh                    text eol=lf
+
 # AI Agents & Framework Specifications
 .agents/                export-ignore
 .agentix/               export-ignore
+.claude/                export-ignore
 .cursor/                export-ignore
+.windsurf/              export-ignore
 .cursorrules            export-ignore
 .windsurfrules          export-ignore
 .orchestrator.json      export-ignore
 AGENTS.md               export-ignore
+DOCUMENTATION.md        export-ignore
 USER_MANUAL.md          export-ignore
 CLAUDE.md               export-ignore
 CONVENTIONS.md          export-ignore

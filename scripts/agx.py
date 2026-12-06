@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,11 +21,15 @@ if hasattr(sys.stderr, 'reconfigure'):
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # Paths & Dynamic Project Configuration
-BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_FILE = BASE_DIR / ".orchestrator.json"
+PACKAGE_DIR = Path(os.environ.get("AGENTIX_PACKAGE_ROOT") or Path(__file__).resolve().parent.parent).resolve()
+BASE_DIR = Path(os.environ.get("AGENTIX_PROJECT_ROOT") or Path(__file__).resolve().parent.parent).resolve()
 AGENTIX_DIR = BASE_DIR / ".agentix"
+CONFIG_FILE = AGENTIX_DIR / "config.json"
+LEGACY_CONFIG_FILE = BASE_DIR / ".orchestrator.json"
 SPECS_DIR = AGENTIX_DIR / "specs"
 PLANS_DIR = AGENTIX_DIR / "plans"
+DOCS_DIR = AGENTIX_DIR / "docs"
+VQA_DIR = AGENTIX_DIR / "visual-qa"
 CODEBASE_MAP_FILE = AGENTIX_DIR / "CODEBASE_MAP.md"
 
 MODEL_TIERS = {
@@ -67,10 +72,11 @@ def get_project_config():
             "frontend": "C:/laragon/www/EduCore-frontend",
         }
 
-    # If project has a local .orchestrator.json, load overrides
-    if CONFIG_FILE.exists():
+    # Load overrides from .agentix/config.json (or legacy .orchestrator.json)
+    cfg_source = CONFIG_FILE if CONFIG_FILE.exists() else (BASE_DIR / ".orchestrator.json")
+    if cfg_source.exists():
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            with open(cfg_source, "r", encoding="utf-8") as f:
                 user_cfg = json.load(f)
                 if "project_name" in user_cfg:
                     config["project_name"] = user_cfg["project_name"]
@@ -201,11 +207,219 @@ async def run_agent_task(
     }
 
 
-def init_orchestration():
-    """Initialize git worktrees, branches, and configuration for any workspace."""
+ROOT_DOCS_FILES = (
+    "DOCUMENTATION.md",
+    "CONVENTIONS.md",
+    "UI-Mandatory.md",
+    "ui-refactor.md",
+    "gitcommit.md",
+)
+
+LEGACY_ROOT_DOCS_FILES = (
+    "USER_MANUAL.md",
+)
+
+LEGACY_ROOT_RUNNERS = (
+    "agx",
+    "agx.cmd",
+    "agentix",
+    "agentix.cmd",
+    "install.ps1",
+    "install.sh",
+)
+
+
+def _copy_tree_clean(src: Path, dst: Path):
+    """Copy a directory tree while skipping cache and OS metadata artifacts."""
+    if not src.exists():
+        return
+    dst.mkdir(parents=True, exist_ok=True)
+    skip_names = {"__pycache__", ".DS_Store", "Thumbs.db", "node_modules"}
+    for item in src.iterdir():
+        if item.name in skip_names or item.suffix == ".pyc":
+            continue
+        target = dst / item.name
+        if item.is_dir():
+            _copy_tree_clean(item, target)
+        else:
+            shutil.copy2(item, target)
+
+
+def scaffold_workspace(include_root_agents: bool = True):
+    """Install Agentix workspace files cleanly inside .agentix/, .agents/, and IDE folders."""
+    agentix_dir = BASE_DIR / ".agentix"
+    docs_dir = agentix_dir / "docs"
+    vqa_dir = agentix_dir / "visual-qa"
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    vqa_dir.mkdir(parents=True, exist_ok=True)
+
+    # Keep local machine paths and screenshots out of git by default
+    agx_gitignore = agentix_dir / ".gitignore"
+    if not agx_gitignore.exists():
+        agx_gitignore.write_text(
+            "config.json\nvisual-qa/screenshots/\n__pycache__/\n*.pyc\n",
+            encoding="utf-8",
+        )
+
+    # 1. Copy .agents/ (agents, skills, templates, workflows)
+    pkg_agents = PACKAGE_DIR / ".agents"
+    if pkg_agents.exists() and pkg_agents.resolve() != (BASE_DIR / ".agents").resolve():
+        _copy_tree_clean(pkg_agents, BASE_DIR / ".agents")
+        print("  [OK] Synced '.agents/' (agents, skills, templates, workflows).")
+
+    # 2. Copy reference docs into .agentix/docs/ (zero root clutter)
+    copied_docs = 0
+    for doc_name in ROOT_DOCS_FILES:
+        src_doc = PACKAGE_DIR / doc_name
+        if src_doc.exists():
+            shutil.copy2(src_doc, docs_dir / doc_name)
+            copied_docs += 1
+    if copied_docs:
+        print(f"  [OK] Installed {copied_docs} reference doc(s) in '.agentix/docs/'.")
+
+    # 3. Organized IDE rules inside dot-folders
+    claude_src = PACKAGE_DIR / "CLAUDE.md"
+    if claude_src.exists():
+        claude_dir = BASE_DIR / ".claude"
+        claude_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(claude_src, claude_dir / "CLAUDE.md")
+
+    cursor_src = PACKAGE_DIR / ".cursor" / "rules" / "agentix.mdc"
+    if cursor_src.exists():
+        cursor_dir = BASE_DIR / ".cursor" / "rules"
+        cursor_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(cursor_src, cursor_dir / "agentix.mdc")
+
+    windsurf_src = PACKAGE_DIR / ".windsurfrules"
+    if windsurf_src.exists():
+        windsurf_dir = BASE_DIR / ".windsurf" / "rules"
+        windsurf_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(windsurf_src, windsurf_dir / "agentix.md")
+
+    copilot_src = PACKAGE_DIR / ".github" / "copilot-instructions.md"
+    if copilot_src.exists():
+        gh_dir = BASE_DIR / ".github"
+        gh_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(copilot_src, gh_dir / "copilot-instructions.md")
+
+    print("  [OK] Configured IDE rules in '.claude/', '.cursor/', '.windsurf/', '.github/'.")
+
+    # 4. Single clean AGENTS.md entrypoint at root
+    if include_root_agents:
+        agents_md_src = PACKAGE_DIR / "AGENTS.md"
+        agents_md_dst = BASE_DIR / "AGENTS.md"
+        if agents_md_src.exists() and agents_md_src.resolve() != agents_md_dst.resolve():
+            shutil.copy2(agents_md_src, agents_md_dst)
+            print("  [OK] Installed root entrypoint 'AGENTS.md'.")
+
+
+def tidy_workspace(dry_run: bool = False):
+    """Organize legacy scattered root Agentix files into .agentix/ and IDE dot-folders."""
+    is_source_repo = (BASE_DIR / "bin" / "agx.js").exists() and (BASE_DIR / "tests" / "run_all_tests.py").exists()
+    if is_source_repo:
+        print("[AGENTIX] Refusing to tidy the Agentix source repository itself.")
+        return False
+
     print("=" * 70)
-    print(f"  Agentix (agx): Initializing Worktrees for {PROJECT_NAME}")
+    print(f"  Agentix (agx): Organizing Workspace Files for {PROJECT_NAME}")
     print("=" * 70)
+
+    agentix_dir = BASE_DIR / ".agentix"
+    docs_dir = agentix_dir / "docs"
+    vqa_dir = agentix_dir / "visual-qa"
+    actions = []
+
+    def _move_file(src: Path, dst: Path):
+        if not src.exists():
+            return
+        actions.append(f"MOVE {src.relative_to(BASE_DIR)} -> {dst.relative_to(BASE_DIR)}")
+        if not dry_run:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists():
+                src.unlink()
+            else:
+                shutil.move(str(src), str(dst))
+
+    def _remove_file(src: Path):
+        if not src.exists():
+            return
+        actions.append(f"REMOVE {src.relative_to(BASE_DIR)}")
+        if not dry_run:
+            src.unlink()
+
+    # 1. Legacy .orchestrator.json -> .agentix/config.json
+    _move_file(BASE_DIR / ".orchestrator.json", agentix_dir / "config.json")
+
+    # 2. Scattered root docs -> .agentix/docs/
+    for doc_name in (*ROOT_DOCS_FILES, *LEGACY_ROOT_DOCS_FILES):
+        _move_file(BASE_DIR / doc_name, docs_dir / doc_name)
+
+    # 3. Root dotfiles -> IDE folders
+    _move_file(BASE_DIR / "CLAUDE.md", BASE_DIR / ".claude" / "CLAUDE.md")
+    _move_file(BASE_DIR / ".windsurfrules", BASE_DIR / ".windsurf" / "rules" / "agentix.md")
+    if (BASE_DIR / ".cursor" / "rules" / "agentix.mdc").exists():
+        _remove_file(BASE_DIR / ".cursorrules")
+    else:
+        _move_file(BASE_DIR / ".cursorrules", BASE_DIR / ".cursor" / "rules" / "agentix.mdc")
+
+    # 4. Redundant root CLI launchers & installers (now served by npm global/local agx)
+    for runner in LEGACY_ROOT_RUNNERS:
+        _remove_file(BASE_DIR / runner)
+
+    # 5. Legacy scripts/agx.py & orchestrator.py (keep user scripts/ dir if other files exist)
+    for script_name in ("agx.py", "orchestrator.py"):
+        _remove_file(BASE_DIR / "scripts" / script_name)
+    legacy_scripts_dir = BASE_DIR / "scripts"
+    if not dry_run and legacy_scripts_dir.exists():
+        pycache = legacy_scripts_dir / "__pycache__"
+        if pycache.exists():
+            shutil.rmtree(pycache, ignore_errors=True)
+        if not any(legacy_scripts_dir.iterdir()):
+            legacy_scripts_dir.rmdir()
+
+    # 6. Legacy tests/visual-qa -> .agentix/visual-qa
+    legacy_vqa = BASE_DIR / "tests" / "visual-qa"
+    if legacy_vqa.exists():
+        legacy_shots = legacy_vqa / "screenshots"
+        if legacy_shots.exists():
+            actions.append("MOVE tests/visual-qa/screenshots -> .agentix/visual-qa/screenshots")
+            if not dry_run:
+                vqa_dir.mkdir(parents=True, exist_ok=True)
+                target_shots = vqa_dir / "screenshots"
+                if target_shots.exists():
+                    shutil.copytree(legacy_shots, target_shots, dirs_exist_ok=True)
+                    shutil.rmtree(legacy_shots, ignore_errors=True)
+                else:
+                    shutil.move(str(legacy_shots), str(target_shots))
+        actions.append("REMOVE tests/visual-qa/")
+        if not dry_run:
+            shutil.rmtree(legacy_vqa, ignore_errors=True)
+            tests_dir = BASE_DIR / "tests"
+            if tests_dir.exists() and not any(tests_dir.iterdir()):
+                tests_dir.rmdir()
+
+    if not actions:
+        print("  [OK] Workspace is already clean and organized!")
+    else:
+        prefix = "[DRY-RUN] " if dry_run else ""
+        for act in actions:
+            print(f"  {prefix}{act}")
+        print(f"\n  [SUCCESS] {len(actions)} item(s) {'would be organized' if dry_run else 'organized cleanly into .agentix/ and IDE folders'}.")
+    print("=" * 70)
+    return True
+
+
+def init_orchestration(scaffold: bool = False, include_root_agents: bool = True, clean: bool = False):
+    """Initialize Agentix workspace files, git worktrees, branches, and configuration."""
+    print("=" * 70)
+    print(f"  Agentix (agx): Initializing Workspace for {PROJECT_NAME}")
+    print("=" * 70)
+
+    if scaffold and PACKAGE_DIR != BASE_DIR:
+        scaffold_workspace(include_root_agents=include_root_agents)
+
+    if clean:
+        tidy_workspace(dry_run=False)
 
     # 1. Ensure git repo exists
     if not (BASE_DIR / ".git").exists():
@@ -235,8 +449,9 @@ def init_orchestration():
             else:
                 print(f"     [FAIL] Could not create worktree: {res.stderr or res.stdout}")
 
-    # 3. Create .orchestrator.json if not present
+    # 3. Create configuration if not present
     if not CONFIG_FILE.exists():
+        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
         default_cfg = {
             "project_name": PROJECT_NAME,
             "worktrees": {
@@ -247,7 +462,11 @@ def init_orchestration():
         }
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(default_cfg, f, indent=2)
-        print(f"  [CONFIG] Created '{CONFIG_FILE.name}' configuration file.")
+        print(f"  [CONFIG] Created '{_rel_display(CONFIG_FILE)}' configuration file.")
+
+    # 4. Generate initial codebase map if application directories exist
+    if any((BASE_DIR / d).exists() for d in ("app", "database", "resources", "routes")):
+        generate_codebase_map()
 
     print("=" * 70)
     print("  Initialization Complete! Run 'agx status' (or 'agx st') to verify.")
@@ -299,9 +518,11 @@ def run_tests(filter_pattern=None, self_test=False):
     """Run automated test suite or self-test orchestrator suite."""
     if self_test:
         test_runner = BASE_DIR / "tests" / "run_all_tests.py"
+        if not test_runner.exists():
+            test_runner = PACKAGE_DIR / "tests" / "run_all_tests.py"
         cmd = f'python "{test_runner}"'
         print(f"[AGENTIX] Executing orchestrator self-test suite: {cmd}")
-        res = run_cmd(cmd, cwd=BASE_DIR, capture=False)
+        res = run_cmd(cmd, cwd=test_runner.parent.parent, capture=False)
         return res.returncode
 
     filter_arg = f"--filter={filter_pattern}" if filter_pattern else ""
@@ -316,7 +537,12 @@ def run_visual_qa(url: str = "", file_path: str = "", output_dir: str = ""):
     print("=" * 70)
     print("  Agentix: Executing Playwright Multi-Viewport Visual QA (agx vqa)")
     print("=" * 70)
-    script_path = BASE_DIR / "tests" / "visual-qa" / "capture-screenshots.js"
+    candidates = [
+        BASE_DIR / "tests" / "visual-qa" / "capture-screenshots.js",
+        BASE_DIR / ".agentix" / "visual-qa" / "capture-screenshots.js",
+        PACKAGE_DIR / "tests" / "visual-qa" / "capture-screenshots.js",
+    ]
+    script_path = next((p for p in candidates if p.exists()), candidates[0])
     if not script_path.exists():
         print(f"[ERROR] Visual QA script not found at {script_path}")
         return 1
@@ -327,11 +553,18 @@ def run_visual_qa(url: str = "", file_path: str = "", output_dir: str = ""):
     elif file_path:
         args.append(f"--file={file_path}")
     else:
-        sample_fixture = BASE_DIR / "tests" / "visual-qa" / "fixtures" / "sample-page.html"
+        fixture_candidates = [
+            BASE_DIR / "tests" / "visual-qa" / "fixtures" / "sample-page.html",
+            PACKAGE_DIR / "tests" / "visual-qa" / "fixtures" / "sample-page.html",
+        ]
+        sample_fixture = next((p for p in fixture_candidates if p.exists()), fixture_candidates[0])
         args.append(f"--file={sample_fixture}")
 
-    if output_dir:
-        args.append(f"--output={output_dir}")
+    resolved_output = output_dir
+    if not resolved_output and BASE_DIR != PACKAGE_DIR:
+        resolved_output = str(BASE_DIR / ".agentix" / "visual-qa" / "screenshots")
+    if resolved_output:
+        args.append(f"--output={resolved_output}")
 
     cmd = f"node \"{script_path}\" " + " ".join(args)
     print(f"[AGENTIX] Running: {cmd}")
@@ -360,9 +593,10 @@ def integrate_branches(test_filter=""):
     print("  Agentix: Integrating & Deploying to main (agx merge)")
     print("=" * 70)
 
+    ignored_untracked = {"?? .orchestrator.json", "?? .agentix/", "?? .agentix/config.json"}
     dirty_lines = [
         line for line in run_cmd("git status --porcelain", cwd=BASE_DIR).stdout.splitlines()
-        if line.strip() and line.strip() != "?? .orchestrator.json"
+        if line.strip() and line.strip() not in ignored_untracked
     ]
     if dirty_lines:
         print("[ERROR] Working tree has uncommitted changes. Run 'agx push' first to commit them.")
@@ -560,12 +794,12 @@ def push_to_github(commit_message: str = ""):
 
 
 EXPORT_EXCLUDE_NAMES = {
-    ".git", ".github", ".agents", ".agentix", ".cursor",
+    ".git", ".github", ".agents", ".agentix", ".claude", ".cursor", ".windsurf",
     ".cursorrules", ".windsurfrules", ".orchestrator.json",
     "agx", "agx.cmd", "agentix", "agentix.cmd",
-    "AGENTS.md", "USER_MANUAL.md", "CLAUDE.md", "CONVENTIONS.md",
+    "AGENTS.md", "DOCUMENTATION.md", "USER_MANUAL.md", "CLAUDE.md", "CONVENTIONS.md",
     "UI-Mandatory.md", "ui-refactor.md", "gitcommit.md",
-    "install.ps1", "install.sh", ".deployignore", ".gitattributes",
+    "install.ps1", "install.sh", ".deployignore", ".gitattributes", ".npmignore",
     "tests", "node_modules", "dist", "__pycache__", ".DS_Store", "Thumbs.db"
 }
 
@@ -1276,7 +1510,8 @@ async def run_micro_pipeline(
     generate_codebase_map()
 
     if visual_qa_url:
-        vqa_out = str(BASE_DIR / "tests" / "visual-qa" / "screenshots" / change_name)
+        vqa_base = (BASE_DIR / "tests" / "visual-qa") if (BASE_DIR / "tests" / "visual-qa").exists() else (BASE_DIR / ".agentix" / "visual-qa")
+        vqa_out = str(vqa_base / "screenshots" / change_name)
         run_visual_qa(url=visual_qa_url, output_dir=vqa_out)
 
     if not skip_archive:
@@ -1376,7 +1611,8 @@ async def run_feature_pipeline(
     # 8. Visual QA Gate (if URL provided)
     if visual_qa_url:
         print("\n>>> Phase 8: Executing Visual QA Browser Audit (agx vqa)...")
-        vqa_out = str(BASE_DIR / "tests" / "visual-qa" / "screenshots" / change_name)
+        vqa_base = (BASE_DIR / "tests" / "visual-qa") if (BASE_DIR / "tests" / "visual-qa").exists() else (BASE_DIR / ".agentix" / "visual-qa")
+        vqa_out = str(vqa_base / "screenshots" / change_name)
         run_visual_qa(url=visual_qa_url, output_dir=vqa_out)
     else:
         print("\n>>> Phase 8: Skipping automated browser screenshot capture (no --visual-qa-url provided).")
@@ -1423,6 +1659,8 @@ def normalize_argv(argv):
         "export": "export",
         "bundle": "export",
         "pack": "export",
+        "clean": "tidy",
+        "organize": "tidy",
     }
 
     cmd = argv[1].lower()
@@ -1441,7 +1679,15 @@ async def main_async():
     subparsers = parser.add_subparsers(dest="action", help="Action to execute")
 
     # Init
-    subparsers.add_parser("init", help="Initialize git worktrees, branches, and configuration for this workspace")
+    init_p = subparsers.add_parser("init", help="Initialize organized Agentix workspace, git worktrees, and config")
+    init_p.add_argument("--scaffold", action="store_true", help="Force copying .agents/ and organized docs into workspace")
+    init_p.add_argument("--no-scaffold", action="store_true", help="Skip copying .agents/ and docs (worktrees/config only)")
+    init_p.add_argument("--no-root-agents", action="store_true", help="Do not write AGENTS.md at project root")
+    init_p.add_argument("--clean", action="store_true", help="Also tidy any legacy scattered root Agentix files")
+
+    # Tidy / Organize (aliases: clean, organize)
+    tidy_p = subparsers.add_parser("tidy", help="Organize scattered root Agentix files into .agentix/ and IDE folders (alias: organize)")
+    tidy_p.add_argument("--dry-run", action="store_true", help="Preview file moves/removals without modifying disk")
 
     # Status (aliases: st)
     subparsers.add_parser("status", help="Show worktree and agent statuses (alias: st)")
@@ -1533,7 +1779,19 @@ async def main_async():
     args = parser.parse_args()
 
     if args.action == "init":
-        init_orchestration()
+        should_scaffold = args.scaffold or (
+            not args.no_scaffold
+            and bool(os.environ.get("AGENTIX_PACKAGE_ROOT"))
+            and PACKAGE_DIR != BASE_DIR
+        )
+        init_orchestration(
+            scaffold=should_scaffold,
+            include_root_agents=not args.no_root_agents,
+            clean=args.clean,
+        )
+
+    elif args.action == "tidy":
+        tidy_workspace(dry_run=args.dry_run)
 
     elif args.action == "status" or not args.action:
         show_status()
