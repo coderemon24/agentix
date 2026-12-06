@@ -13,5 +13,6 @@ alwaysApply: true
   - Frontend changes in `../<project>-frontend` (`agent/frontend`)
   - Root workspace is for `main`, design system documentation, and visual QA
 - **Visual QA**: Multi-viewport Playwright verification (`agx vqa -u <url>`)
+- **Frontend Design Skills (`.agents/skills/`)**: Before building or polishing UI, `frontend-engineer` applies the matching skill on demand: `impeccable` (`.agents/skills/impeccable/SKILL.md`), `hallmark` (`.agents/skills/hallmark/SKILL.md`), `design-taste-frontend` (`.agents/skills/design-taste-frontend/SKILL.md`), and `unslop` (`.agents/skills/unslop/SKILL.md`).
 - **Gates**: Discovery (Gate 1) -> Visual Direction (Gate 2) -> Design Tokens (Gate 3) -> Wireframes (Gate 4) -> Parallel PRs (Gate 5) -> Visual QA (Gate 6)
 
