@@ -9,6 +9,7 @@
   <a href="#quick-start"><img src="https://img.shields.io/badge/CLI-agx-blue.svg?style=flat-square" alt="CLI agx" /></a>
   <a href="#compatibility"><img src="https://img.shields.io/badge/AI%20Tools-Claude%20%7C%20Cursor%20%7C%20Antigravity%20%7C%20Copilot%20%7C%20Windsurf-brightgreen.svg?style=flat-square" alt="AI Compatibility" /></a>
   <a href="#visual-qa"><img src="https://img.shields.io/badge/Visual%20QA-Playwright-orange.svg?style=flat-square" alt="Playwright" /></a>
+  <a href="DOCUMENTATION.md"><img src="https://img.shields.io/badge/Documentation-Read%20Guide-0d9488.svg?style=flat-square" alt="Documentation" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-purple.svg?style=flat-square" alt="License MIT" /></a>
 </p>
 
@@ -172,5 +173,5 @@ Agentix includes native configuration files for all popular AI tools:
 
 ## 📄 License & Community
 
-Created by [coderemon24](https://github.com/coderemon24). Released under the [MIT License](LICENSE).
+Created by [coderemon24](https://github.com/coderemon24). Read the [Full Documentation](DOCUMENTATION.md) · Released under the [MIT License](LICENSE).
 
