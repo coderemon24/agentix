@@ -30,8 +30,8 @@ Use `run_workflow` (`phase`, `pipeline`, `parallel`, `agent`) so each slice runs
 2. **Slice 2 — Services, Controllers, Routes & Nav** (`model="inherit"` or `"flash"` for simple CRUD, `type_name="backend-engineer"`):
    - Implements thin controllers, eager loading (`with()`), `DB::transaction()`, and navigation config entry.
 3. **Slice 3 — Views / UI** (`model="flash"`, `type_name="frontend-engineer"`, runs in parallel with Slice 2 once Slice 1 finishes):
-   - Admin track: `@extends('layouts.admin')`, `@section('admin-content')`, `<x-admin.*>`. Reads at most 1 existing admin view (optionally applies `.agents/skills/impeccable` `Operate` mode).
-   - Public track: matches existing portal views, responsive 375px+, zero dead links, and routes through `.agents/skills/` (`impeccable`, `hallmark`, `design-taste-frontend`, `unslop`) as needed.
+   - Admin track: `@extends('layouts.admin')`, `@section('admin-content')`, `<x-admin.*>`. Reads at most 1 existing admin view.
+   - Public track: matches existing portal views, responsive 375px+, zero dead links, and `unslop` craft checks when needed.
 4. **Slice 4 — Targeted Tests & Auto-Fix** (`model="inherit"`, `type_name="backend-engineer"`):
    - Writes Feature & Unit tests, runs `php artisan test --filter=<ModuleTest>` (NEVER the whole suite during iteration), fixes any failures, and re-runs until green.
 

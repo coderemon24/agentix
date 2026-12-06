@@ -1217,20 +1217,16 @@ MANDATORY UI/UX & REFACTORING STANDARDS:
    - Ingest approved design tokens from `DESIGN_TOKENS.md` and `design-tokens.css`.
    - Inspect existing production views or reference templates in `resources/views/`.
    - Adhere to the established layout container, card styling, typography, and color palette.
-2. Mandatory UI Refinement & Frontend Design Skills (`.agents/skills/`):
-   Load ONLY the skill matching the task (do not load all skill guides together):
-   - `.agents/skills/impeccable/SKILL.md` (`craft-floor.md` + `critique`/`audit`/`polish`/`typeset`/`layout`/`harden`/`clarify`) for design direction and craft polish.
-   - `.agents/skills/hallmark/SKILL.md` (The Floor, dealt themes, `scripts/sloplint.mjs`) for new pages or full redesigns.
-   - `.agents/skills/design-taste-frontend/SKILL.md` (`tasteskill`: trade palettes/layouts, `scripts/copy-lint.mjs`, `scripts/gate.mjs`) for SaaS/company/product/place builds.
-   - `.agents/skills/unslop/` (audit `references/signs.md` + nine passes following `.agents/skills/unslop/AGENTIX.md`) for residual AI tells.
-   Apply the 7 Master UI Recipes from `ui-refactor.md` where applicable:
+2. Mandatory UI Refinement via `ui-refactor.md` & `unslop`:
+   Apply the 7 Master UI Recipes from `ui-refactor.md` to refine the interface:
    - Recipe 1 (Sharpen Message): Clear promise headline with ONE focal accent span.
    - Recipe 2 (Break Symmetry): Asymmetric 60/40 or 65/35 grid (`lg:grid-cols-12`) with floating anchor badges.
    - Recipe 3 (Build Argument): Uniform `.section-header-block` (kicker + title + subtitle) and hairline dividers.
    - Recipe 4 (Pick the Winner): Elevate flagship tier (60% weight) over identical cards; quiet secondary items.
    - Recipe 5 (Scale the Type): 4-tier scale (Headline text-3xl to 5xl, Card text-lg to 2xl, Body text-sm to base with leading-relaxed, Kicker text-xs).
    - Recipe 6 (Give Color Meaning): Brand accent for identity, warm amber strictly for Primary CTAs/conversions, notice sky-blue for alerts, calm neutral base (`border-slate-200/90`).
-   - Recipe 7 (Add a Signature): Section kicker with static dot (`.section-kicker-dot`, pulse only for live state), hairline dividers, and micro-interactions.
+   - Recipe 7 (Add a Signature): Section kicker with pulsing dot (`.section-kicker-dot`), hairline dividers, and micro-interactions.
+   - If the screen still reads AI-generated, run the `.agents/skills/unslop` audit and nine passes following `.agents/skills/unslop/AGENTIX.md`.
 3. UI-Mandatory Compliance:
    - No placeholder buttons or dead links. All buttons/links must have valid actionable targets or routes.
    - Full responsive support (mobile natural stack, desktop editorial grid).
@@ -1265,9 +1261,9 @@ def enrich_micro_slice_prompt(
         "Thin Controllers, FormRequests, Policies, Services, zero N+1 (`with()`), proper indexes, `DB::transaction()`, and targeted PHPUnit tests."
         if agent == "backend-engineer"
         else (
-            "Extend `layouts.admin` (`@section('admin-content')`, `<x-admin.page-header>`), Bootstrap 5 / project utilities, zero dead links, responsive (apply `.agents/skills/impeccable` Operate mode if polish needed)."
+            "Extend `layouts.admin` (`@section('admin-content')`, `<x-admin.page-header>`), Bootstrap 5 / project utilities, zero dead links, responsive."
             if track == "admin"
-            else "Follow existing portal views, responsive layout, zero dead buttons/links, no AI slop (apply matching skill in `.agents/skills/`: `impeccable`, `hallmark`, `design-taste-frontend`, or `unslop`)."
+            else "Follow existing portal views, responsive layout, zero dead buttons/links, no AI slop (`.agents/skills/unslop/` if needed)."
         )
     )
 

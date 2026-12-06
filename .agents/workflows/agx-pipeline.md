@@ -18,7 +18,7 @@ description: "Autonomous End-to-End Multi-Agent Feature Development (Token-Optim
    - **In chat:** Run `run_workflow` (`phase`, `pipeline`, `parallel`, `agent`) with strict JSON `schema`, `model="flash"` for schema/models/FormRequests/Admin CRUD Blade views, and `model="inherit"` for services/controllers/tests/debugging.
    - **In terminal:** `agx pipeline -c <change-name> -p "<prompt>"` (or `agx auto ...`) runs micro-session mode automatically (pass `--classic` only if you want legacy 2-worker mode).
    - **Backend rules:** FormRequests, Policies, Services, zero N+1 (`with()`), `DB::transaction()`, composite indexes, adversarial tests.
-   - **Frontend rules:** Zero dead buttons/links, responsive 375px+, dark+light safe, no AI slop. For public UI or redesigns, `frontend-engineer` applies the matching skill in `.agents/skills/` (`impeccable`, `hallmark`, `design-taste-frontend`, `unslop` via `.agents/skills/unslop/AGENTIX.md`).
+   - **Frontend rules:** Zero dead buttons/links, responsive 375px+, dark+light safe, no AI slop. For public UI still reading AI-generated, run `.agents/skills/unslop/` following `.agents/skills/unslop/AGENTIX.md`.
 4. **Targeted Tests, Visual QA & Integration:**
    - Iterate with `php artisan test --filter=<ModuleTest>` (fix failures with a targeted micro-session).
    - Run `agx vqa -u http://127.0.0.1:8000/<route>` only when UI changed; run the `unslop` signs audit (`references/signs.md`) on public UI.
