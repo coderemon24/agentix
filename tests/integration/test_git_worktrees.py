@@ -256,6 +256,43 @@ class TestGitWorktreesIntegration(unittest.TestCase):
         )
         self.assertFalse((self.root_path / ".git" / "MERGE_HEAD").exists())
 
+    def test_push_commits_and_pushes_worker_branches_then_merge_integrates_to_main(self):
+        bare_remote = Path(self.test_dir) / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(bare_remote)], capture_output=True, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(bare_remote)], cwd=self.root_path, capture_output=True, check=True)
+
+        agx.init_orchestration()
+
+        # Dirty backend and frontend worktrees (uncommitted)
+        (self.backend_wt / "service.php").write_text("<?php // backend service", encoding="utf-8")
+        (self.frontend_wt / "view.blade.php").write_text("<div>frontend view</div>", encoding="utf-8")
+
+        self.assertTrue(agx.push_to_github())
+
+        # Both worker branches should now exist on origin with their own commits
+        remote_heads = subprocess.run(
+            ["git", "ls-remote", "--heads", str(bare_remote)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertIn("refs/heads/agent/backend", remote_heads)
+        self.assertIn("refs/heads/agent/frontend", remote_heads)
+
+        # Now agx merge integrates all branches into main and pushes origin/main
+        with patch.object(agx, "run_tests", return_value=0):
+            self.assertTrue(agx.integrate_branches())
+
+        self.assertTrue((self.root_path / "service.php").exists())
+        self.assertTrue((self.root_path / "view.blade.php").exists())
+        remote_heads_after = subprocess.run(
+            ["git", "ls-remote", "--heads", str(bare_remote)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertIn("refs/heads/main", remote_heads_after)
+
 
 if __name__ == "__main__":
     unittest.main()

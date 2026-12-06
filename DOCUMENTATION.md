@@ -252,14 +252,14 @@ agx archive -c p03-categories
 ```
 
 #### `agx push` *(alias: `agx p`)*
-Stages all changes (`git add -A`), validates or auto-generates a clean Conventional Commit message (blocking vague words like `wip`, `fix`, `update`), commits to the **`dev`** branch, and pushes to `origin dev`.
+Stages, validates/generates Conventional Commits, and pushes **`backend-engineer`** (`agent/backend`) and **`frontend-engineer`** (`agent/frontend`) to their own branches on `origin` (plus any root workspace changes to `dev`).
 - `[message]` or `-m, --message <msg>`: Optional Conventional Commit message (e.g. `feat(auth): add admin OTP reset flow`).
 ```bash
 agx push -m "feat(categories): add nested category CRUD and tests"
 ```
 
 #### `agx integrate` *(alias: `agx merge`)*
-Switches to `main`, merges any new commits from `agent/backend`, `agent/frontend`, and `dev`, runs the test gate, and pushes `main` to `origin/main` (when an `origin` remote is configured).
+Switches to `main`, merges any new commits from **`agent/backend`**, **`agent/frontend`**, **`orchestration/lead`**, and **`dev`** into `main`, runs the test gate, and pushes `main` to `origin/main` (when an `origin` remote is configured).
 - `-f, --filter <name>`: Filter test suite run during the integration gate.
 ```bash
 agx merge -f CategoryTest
