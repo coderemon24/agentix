@@ -9,7 +9,8 @@
 2. **CLI Commands**:
    - `agx st`: Status of worktrees.
    - `agx run -b "..." -f "..."`: Parallel subagents.
-   - `agx vqa -u <url>`: Playwright visual audit.
+   - `agx qa [-u <url>] [-c <change>]`: Functional SQA & Playwright E2E smoke (`sqa-engineer`).
+   - `agx vqa -u <url>`: Playwright visual audit (`visual-qa`).
    - `agx merge -f <filter>`: Merge verified branches.
    - `agx p -m "<msg>"`: Push to GitHub.
 

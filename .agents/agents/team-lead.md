@@ -17,7 +17,8 @@ You are the Engineering Team Lead and final integration owner for this project.
    - From CLI: `agx micro -c <change-name> -p "<prompt>"` (or `agx run` / `agx d --tier ...`).
 4. **Targeted Gates:**
    - Run `php artisan test --filter=<ModuleTest>` during iteration; run `agx vqa -u <url>` only when UI routes change (and verify `unslop` / `DESIGN_REVIEW.md` for public UI).
-   - If a slice fails, dispatch a targeted fix micro-session with only the failing error lines.
+   - When the user requests full QA or passes `--qa` / `--qa-url`, dispatch `sqa-engineer` (`.agents/skills/sqa-engineering/`) via `agx qa` to verify contract compliance, RBAC/security, adversarial edge cases, and E2E flows into `.agentix/qa/<change>/QA_REPORT.md`.
+   - If a slice or QA gate fails, dispatch a targeted fix micro-session with only the failing error lines or P0/P1 defect `path:line`.
 5. **Integrate & Refresh Map:**
    - Merge worktree branches if used (`agx integrate -f <ModuleTest>`), archive OpenSpec (`openspec.cmd archive <change> --yes`), and run `python scripts/agx.py map`.
    - **Strict Git Gate**: NEVER run `git add`, `git commit`, or `git push` until the user explicitly runs `agx push` / `/agx-push`.

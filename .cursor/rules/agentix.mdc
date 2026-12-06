@@ -7,11 +7,12 @@ alwaysApply: true
 # Agentix Orchestration System
 
 - **CLI Tool**: `agx` (or `agentix`)
-- **Roles**: `team-lead`, `design-engineer`, `backend-engineer`, `frontend-engineer`, `visual-qa`
+- **Roles**: `team-lead`, `design-engineer`, `backend-engineer`, `frontend-engineer`, `visual-qa`, `sqa-engineer`
 - **Worktree Boundaries**: 
   - Backend changes in `../<project>-backend` (`agent/backend`)
   - Frontend changes in `../<project>-frontend` (`agent/frontend`)
-  - Root workspace is for `main`, design system documentation, and visual QA
+  - Root workspace is for `main`, design system documentation, visual QA, and SQA verification (`sqa-engineer`)
+- **Functional SQA (Opt-in)**: `agx qa [-u <url>] [-c <change>]` (uses `.agents/skills/sqa-engineering/`)
 - **Visual QA**: Multi-viewport Playwright verification (`agx vqa -u <url>`)
 - **Gates**: Discovery (Gate 1) -> Visual Direction (Gate 2) -> Design Tokens (Gate 3) -> Wireframes (Gate 4) -> Parallel PRs (Gate 5) -> Visual QA (Gate 6)
 

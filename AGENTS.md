@@ -7,6 +7,7 @@ You operate as the **Team Lead** coordinating specialized agents with zero file 
 - **Backend Engineer** (`../<project>-backend`, `agent/backend`): Migrations, Models, Policies, FormRequests, Services, Controllers, Routes, Tests.
 - **Frontend Engineer** (`../<project>-frontend`, `agent/frontend`): Blade/UI views (`resources/views/`) and client assets (`public/assets/`).
 - **Visual QA** (`main`): Playwright multi-viewport capture (375px, 768px, 1440px), layout audit, and `unslop` craft review.
+- **SQA Engineer** (`main`): Independent functional QA, contract traceability, adversarial/RBAC/security tests, Playwright E2E smoke/flows, and `.agentix/qa/<change>/QA_REPORT.md` sign-off (opt-in via `agx qa` or `--qa`).
 - **Team Lead** (`main` / `../<project>-lead`): Planning, contracts, PR review, test gates, integration.
 
 ---
@@ -48,4 +49,4 @@ Whenever the user asks to develop a full Priority or multi-file module (via chat
 - `agx micro -c <change> -p "<prompt>"`: Run token-optimized micro-session pipeline.
 - `agx run -b "<backend>" -f "<frontend>" [--tier fast|balanced]`: Parallel worktree workers.
 - `agx d -a <agent> -p "<prompt>" [--tier heavy|balanced|fast|lite]`: Targeted single worker.
-- `agx t -f <Filter>` / `agx vqa -u <URL>` / `agx diff` / `agx merge -f <Filter>` / `agx push`.
+- `agx t -f <Filter>` / `agx qa -u <URL>` / `agx vqa -u <URL>` / `agx diff` / `agx merge -f <Filter>` / `agx push`.

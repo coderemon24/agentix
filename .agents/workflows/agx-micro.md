@@ -38,6 +38,6 @@ Use `run_workflow` (`phase`, `pipeline`, `parallel`, `agent`) so each slice runs
 *(CLI alternative from terminal: `agx micro -c <change-name> -p "<prompt>"` executes the same planner + wave slices + targeted test gate across worktrees.)*
 
 ## Step 4: Final Verification & Map Refresh
-1. Run `php artisan test --filter=<ModuleTest>` once after final edits (and optionally `agx vqa -u <url>` if UI verification is needed).
+1. Run `php artisan test --filter=<ModuleTest>` once after final edits (and optionally `agx vqa -u <url>` for UI verification, or `agx qa -c <change-name> [-u <url>]` when you want independent `sqa-engineer` verification).
 2. Run `python scripts/agx.py map` to update `.agentix/CODEBASE_MAP.md` for future tasks.
 3. **Strict Git Gate**: NEVER run `git add`, `git commit`, or `git push` unless the user explicitly runs `agx push` / `/agx-push`.

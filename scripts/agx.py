@@ -30,6 +30,7 @@ SPECS_DIR = AGENTIX_DIR / "specs"
 PLANS_DIR = AGENTIX_DIR / "plans"
 DOCS_DIR = AGENTIX_DIR / "docs"
 VQA_DIR = AGENTIX_DIR / "visual-qa"
+QA_DIR = AGENTIX_DIR / "qa"
 CODEBASE_MAP_FILE = AGENTIX_DIR / "CODEBASE_MAP.md"
 
 MODEL_TIERS = {
@@ -125,6 +126,11 @@ AGENTS = {
     },
     "visual-qa": {
         "role": "visual-qa",
+        "worktree": WORKTREES["main"],
+        "branch": "main",
+    },
+    "sqa-engineer": {
+        "role": "sqa-engineer",
         "worktree": WORKTREES["main"],
         "branch": "main",
     },
@@ -250,14 +256,16 @@ def scaffold_workspace(include_root_agents: bool = True):
     agentix_dir = BASE_DIR / ".agentix"
     docs_dir = agentix_dir / "docs"
     vqa_dir = agentix_dir / "visual-qa"
+    qa_dir = agentix_dir / "qa"
     docs_dir.mkdir(parents=True, exist_ok=True)
     vqa_dir.mkdir(parents=True, exist_ok=True)
+    qa_dir.mkdir(parents=True, exist_ok=True)
 
     # Keep local machine paths and screenshots out of git by default
     agx_gitignore = agentix_dir / ".gitignore"
     if not agx_gitignore.exists():
         agx_gitignore.write_text(
-            "config.json\nvisual-qa/screenshots/\n__pycache__/\n*.pyc\n",
+            "config.json\nvisual-qa/screenshots/\nqa/*/traces/\n__pycache__/\n*.pyc\n",
             encoding="utf-8",
         )
 
@@ -570,6 +578,72 @@ def run_visual_qa(url: str = "", file_path: str = "", output_dir: str = ""):
     print(f"[AGENTIX] Running: {cmd}")
     res = run_cmd(cmd, cwd=BASE_DIR, capture=False)
     return res.returncode
+
+
+def run_sqa_smoke(url: str = "", file_path: str = "", output_dir: str = "", strict: bool = False):
+    """Execute Playwright functional E2E smoke check (HTTP status, console errors, 5xx, overflow, dead links)."""
+    print("=" * 70)
+    print("  Agentix: Executing Functional E2E Smoke Check (agx qa)")
+    print("=" * 70)
+    candidates = [
+        BASE_DIR / "tests" / "qa" / "e2e-smoke.js",
+        BASE_DIR / ".agentix" / "qa" / "e2e-smoke.js",
+        PACKAGE_DIR / "tests" / "qa" / "e2e-smoke.js",
+    ]
+    script_path = next((p for p in candidates if p.exists()), candidates[0])
+    if not script_path.exists():
+        print(f"[ERROR] SQA smoke script not found at {script_path}")
+        return 1
+
+    args = []
+    if url:
+        args.append(f"--url={url}")
+    elif file_path:
+        args.append(f"--file={file_path}")
+    else:
+        fixture_candidates = [
+            BASE_DIR / "tests" / "visual-qa" / "fixtures" / "sample-page.html",
+            PACKAGE_DIR / "tests" / "visual-qa" / "fixtures" / "sample-page.html",
+        ]
+        sample_fixture = next((p for p in fixture_candidates if p.exists()), fixture_candidates[0])
+        args.append(f"--file={sample_fixture}")
+
+    resolved_output = output_dir
+    if not resolved_output and BASE_DIR != PACKAGE_DIR:
+        resolved_output = str(BASE_DIR / ".agentix" / "qa" / "smoke")
+    if resolved_output:
+        args.append(f"--output={resolved_output}")
+    if strict:
+        args.append("--strict")
+
+    cmd = f"node \"{script_path}\" " + " ".join(args)
+    print(f"[AGENTIX] Running: {cmd}")
+    res = run_cmd(cmd, cwd=BASE_DIR, capture=False)
+    return res.returncode
+
+
+async def run_sqa_gate(change_name: str = "", url: str = "", test_filter: str = "", tier: str = "balanced"):
+    """Dispatch sqa-engineer for independent contract, security/RBAC, and E2E verification."""
+    slug = change_name or "manual-qa"
+    report_path = f".agentix/qa/{slug}/QA_REPORT.md"
+    contract_hint = f".agentix/plans/{change_name}/slices.json" if change_name else ".agentix/CODEBASE_MAP.md"
+    url_hint = f"Target URL for Playwright E2E/smoke: {url}" if url else "No live URL provided; focus on feature/API/RBAC/adversarial tests."
+    filter_hint = f"Targeted test filter: `{test_filter}`" if test_filter else "Run relevant targeted test suite."
+
+    prompt = (
+        f"[SQA GATE: {slug}]\n"
+        f"Read `.agents/skills/sqa-engineering/SKILL.md`, `.agentix/CODEBASE_MAP.md`, and `{contract_hint}`.\n"
+        f"{url_hint}\n{filter_hint}\n"
+        f"Verify contract compliance, boundary/negative inputs, auth/RBAC/IDOR checks, and write `{report_path}`.\n"
+        "NEVER modify production `app/`, `routes/`, or `resources/views/` code, and NEVER run git add/commit/push."
+    )
+    return await run_agent_task(
+        "sqa-engineer",
+        prompt,
+        AGENTS["sqa-engineer"]["worktree"],
+        tier=tier,
+        disable_slash_commands=True,
+    )
 
 
 def review_diffs():
@@ -1414,6 +1488,8 @@ async def run_micro_pipeline(
     test_filter: str = "",
     track: str = "auto",
     visual_qa_url: str = "",
+    run_qa: bool = False,
+    qa_url: str = "",
     skip_archive: bool = False,
     skip_push: bool = True,
 ):
@@ -1519,6 +1595,12 @@ async def run_micro_pipeline(
         vqa_out = str(vqa_base / "screenshots" / change_name)
         run_visual_qa(url=visual_qa_url, output_dir=vqa_out)
 
+    if run_qa or qa_url:
+        print("\n>>> Phase 5b: Optional SQA Gate (sqa-engineer)...")
+        if qa_url:
+            run_sqa_smoke(url=qa_url, output_dir=str(QA_DIR / change_name))
+        await run_sqa_gate(change_name=change_name, url=qa_url or visual_qa_url, test_filter=filter_target)
+
     if not skip_archive:
         archive_change(change_name)
 
@@ -1539,6 +1621,8 @@ async def run_feature_pipeline(
     skip_archive: bool = False,
     skip_push: bool = True,
     visual_qa_url: str = "",
+    run_qa: bool = False,
+    qa_url: str = "",
     micro: bool = False,
     track: str = "auto",
     spec_file: str = "",
@@ -1552,6 +1636,8 @@ async def run_feature_pipeline(
             test_filter=test_filter,
             track=track,
             visual_qa_url=visual_qa_url,
+            run_qa=run_qa,
+            qa_url=qa_url,
             skip_archive=skip_archive,
             skip_push=skip_push,
         )
@@ -1622,6 +1708,12 @@ async def run_feature_pipeline(
     else:
         print("\n>>> Phase 8: Skipping automated browser screenshot capture (no --visual-qa-url provided).")
 
+    if run_qa or qa_url:
+        print("\n>>> Phase 8b: Optional SQA Gate (sqa-engineer)...")
+        if qa_url:
+            run_sqa_smoke(url=qa_url, output_dir=str(QA_DIR / change_name))
+        await run_sqa_gate(change_name=change_name, url=qa_url or visual_qa_url, test_filter=filter_target)
+
     # 9. Archive OpenSpec Change
     if not skip_archive:
         print("\n>>> Phase 9: Archiving OpenSpec Change...")
@@ -1655,6 +1747,7 @@ def normalize_argv(argv):
         "diff": "review",
         "t": "test",
         "vqa": "visual-qa",
+        "sqa": "qa",
         "merge": "integrate",
         "p": "push",
         "auto": "pipeline",
@@ -1702,7 +1795,7 @@ async def main_async():
 
     # Dispatch single agent (aliases: d)
     dispatch_p = subparsers.add_parser("dispatch", help="Dispatch task to a specific worker (alias: d)")
-    dispatch_p.add_argument("-a", "--agent", required=True, choices=["backend-engineer", "frontend-engineer", "team-lead", "design-engineer", "visual-qa"])
+    dispatch_p.add_argument("-a", "--agent", required=True, choices=["backend-engineer", "frontend-engineer", "team-lead", "design-engineer", "visual-qa", "sqa-engineer"])
     dispatch_p.add_argument("-p", "--prompt", required=True, help="Task prompt for the agent")
     dispatch_p.add_argument("--tier", default="", choices=["", "heavy", "balanced", "fast", "lite"], help="Model/effort tier preset")
     dispatch_p.add_argument("--model", default="", help="Explicit agy model ID override")
@@ -1742,6 +1835,16 @@ async def main_async():
     vqa_p.add_argument("--file", default="", help="Target local HTML file")
     vqa_p.add_argument("-o", "--output", default="", help="Output directory for screenshots")
 
+    # Functional SQA (alias: sqa)
+    qa_p = subparsers.add_parser("qa", help="Run functional SQA checks: Playwright E2E smoke, targeted tests, or sqa-engineer audit (alias: sqa)")
+    qa_p.add_argument("-u", "--url", default="", help="Target URL for Playwright functional E2E smoke check")
+    qa_p.add_argument("--file", default="", help="Target local HTML file for Playwright smoke check")
+    qa_p.add_argument("-f", "--filter", default="", help="Run targeted project test filter")
+    qa_p.add_argument("-c", "--change", default="", help="Dispatch sqa-engineer to audit a change and write .agentix/qa/<change>/QA_REPORT.md")
+    qa_p.add_argument("-o", "--output", default="", help="Output directory for smoke report")
+    qa_p.add_argument("--strict", action="store_true", help="Fail smoke check on dead '#' links as well")
+    qa_p.add_argument("--tier", default="balanced", choices=["heavy", "balanced", "fast", "lite"], help="Model tier when dispatching sqa-engineer")
+
     # Integrate (aliases: merge)
     integrate_p = subparsers.add_parser("integrate", help="Integrate reviewed agent branches into main (alias: merge)")
     integrate_p.add_argument("-f", "--filter", default="", help="Filter test case or class name during gate check")
@@ -1761,6 +1864,8 @@ async def main_async():
     pipeline_p.add_argument("-p", "--prompt", required=True, help="Detailed feature requirements prompt")
     pipeline_p.add_argument("-f", "--filter", default="", help="Test filter name")
     pipeline_p.add_argument("-u", "--visual-qa-url", default="", help="URL to perform visual QA against (Gate 6)")
+    pipeline_p.add_argument("--qa", action="store_true", help="Run optional post-integration SQA Gate (sqa-engineer)")
+    pipeline_p.add_argument("--qa-url", default="", help="Optional URL for SQA functional E2E smoke + sqa-engineer gate")
     pipeline_p.add_argument("--micro", action="store_true", default=True, help="Use token-optimized micro-session planner + tiered wave slices (default)")
     pipeline_p.add_argument("--classic", action="store_true", help="Disable micro-sessions and run legacy 2-worker mode")
     pipeline_p.add_argument("--track", default="auto", choices=["auto", "admin", "public"], help="UI track (admin avoids public ui-refactor bloat)")
@@ -1775,6 +1880,8 @@ async def main_async():
     micro_p.add_argument("-p", "--prompt", required=True, help="Feature or Priority requirement prompt")
     micro_p.add_argument("-f", "--filter", default="", help="Test filter name")
     micro_p.add_argument("-u", "--visual-qa-url", default="", help="Optional URL for Visual QA")
+    micro_p.add_argument("--qa", action="store_true", help="Run optional post-integration SQA Gate (sqa-engineer)")
+    micro_p.add_argument("--qa-url", default="", help="Optional URL for SQA functional E2E smoke + sqa-engineer gate")
     micro_p.add_argument("--track", default="auto", choices=["auto", "admin", "public"], help="UI track")
     micro_p.add_argument("--spec", default="", help="Explicit spec file path")
     micro_p.add_argument("--skip-archive", action="store_true", help="Skip OpenSpec archive")
@@ -1864,6 +1971,25 @@ async def main_async():
     elif args.action == "visual-qa":
         run_visual_qa(url=args.url, file_path=args.file, output_dir=args.output)
 
+    elif args.action == "qa":
+        exit_code = 0
+        if args.filter:
+            exit_code = run_tests(args.filter) or exit_code
+        if args.url or args.file or (not args.filter and not args.change):
+            smoke_code = run_sqa_smoke(url=args.url, file_path=args.file, output_dir=args.output, strict=args.strict)
+            exit_code = smoke_code or exit_code
+        if args.change:
+            res = await run_sqa_gate(
+                change_name=args.change,
+                url=args.url,
+                test_filter=args.filter,
+                tier=args.tier,
+            )
+            if res.get("returncode", 0) != 0:
+                exit_code = res["returncode"]
+        if exit_code != 0:
+            sys.exit(exit_code)
+
     elif args.action == "integrate":
         ok = integrate_branches(args.filter)
         if not ok:
@@ -1884,6 +2010,8 @@ async def main_async():
             prompt=args.prompt,
             test_filter=args.filter,
             visual_qa_url=args.visual_qa_url,
+            run_qa=args.qa,
+            qa_url=args.qa_url,
             skip_archive=args.skip_archive,
             skip_push=(not args.push) or args.skip_push,
             micro=use_micro,
@@ -1899,6 +2027,8 @@ async def main_async():
             test_filter=args.filter,
             track=args.track,
             visual_qa_url=args.visual_qa_url,
+            run_qa=args.qa,
+            qa_url=args.qa_url,
             skip_archive=args.skip_archive,
             skip_push=(not args.push) or args.skip_push,
         )

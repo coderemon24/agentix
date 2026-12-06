@@ -13,7 +13,8 @@ Project governed by **Agentix** (`agx`) across isolated worktrees (`../<project>
 - `agx map` | `agx specs`: Refresh codebase map / split priority specs (0 LLM tokens).
 - `agx micro -c <change> -p "<prompt>"`: Autonomous tiered micro-session pipeline.
 - `agx st` | `agx sync` | `agx run -b "..." -f "..." [--tier fast|balanced]` | `agx d -a <agent> -p "..." [--tier ...]`.
-- `agx diff` | `agx t -f <filter>` | `agx vqa -u <url>` | `agx merge -f <filter>` | `agx p` (`agx push` ONLY when user explicitly asks).
+- `agx diff` | `agx t -f <filter>` | `agx qa [-u <url>] [-c <change>]` | `agx vqa -u <url>` | `agx merge -f <filter>` | `agx p` (`agx push` ONLY when user explicitly asks).
+- Roles: `team-lead`, `design-engineer`, `backend-engineer`, `frontend-engineer`, `visual-qa`, `sqa-engineer` (skills in `.agents/skills/`).
 
 ## Strict Rules
 - NEVER run `git add`, `git commit`, or `git push` unless user explicitly runs `agx push` / `/agx-push`.
