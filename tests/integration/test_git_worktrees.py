@@ -186,7 +186,76 @@ class TestGitWorktreesIntegration(unittest.TestCase):
         self.assertIn("feat(backend): integrate verified backend changes", log_out)
         self.assertIn("feat(frontend): integrate verified frontend changes", log_out)
 
+    def test_integrate_branches_aborts_backend_merge_conflict(self):
+        agx.init_orchestration()
+
+        backend_readme = self.backend_wt / "README.md"
+        backend_readme.write_text("# Backend version\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=self.backend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(backend): change readme"], cwd=self.backend_wt, capture_output=True, check=True)
+
+        main_readme = self.root_path / "README.md"
+        main_readme.write_text("# Main version\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "docs: change readme"], cwd=self.root_path, capture_output=True, check=True)
+        main_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        self.assertFalse(agx.integrate_branches())
+        self.assertEqual(
+            subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True).stdout.strip(),
+            main_commit,
+        )
+        self.assertEqual(
+            subprocess.run(
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                cwd=self.root_path,
+                capture_output=True,
+                text=True,
+            ).stdout.strip(),
+            "",
+        )
+        self.assertFalse((self.root_path / ".git" / "MERGE_HEAD").exists())
+
+    def test_integrate_branches_rolls_back_backend_after_frontend_conflict(self):
+        agx.init_orchestration()
+
+        backend_file = self.backend_wt / "api.php"
+        backend_file.write_text("<?php echo 'backend ok';", encoding="utf-8")
+        subprocess.run(["git", "add", "api.php"], cwd=self.backend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(backend): add api"], cwd=self.backend_wt, capture_output=True, check=True)
+
+        frontend_readme = self.frontend_wt / "README.md"
+        frontend_readme.write_text("# Frontend version\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=self.frontend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(frontend): change readme"], cwd=self.frontend_wt, capture_output=True, check=True)
+
+        main_readme = self.root_path / "README.md"
+        main_readme.write_text("# Main version\n", encoding="utf-8")
+        subprocess.run(["git", "add", "README.md"], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "docs: change readme"], cwd=self.root_path, capture_output=True, check=True)
+        main_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        self.assertFalse(agx.integrate_branches())
+        self.assertEqual(
+            subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True).stdout.strip(),
+            main_commit,
+        )
+        self.assertFalse((self.root_path / "api.php").exists())
+        self.assertEqual(
+            subprocess.run(
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                cwd=self.root_path,
+                capture_output=True,
+                text=True,
+            ).stdout.strip(),
+            "",
+        )
+        self.assertFalse((self.root_path / ".git" / "MERGE_HEAD").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
-
