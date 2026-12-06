@@ -53,7 +53,7 @@ Dispatch parallel workers with enriched prompt directives:
 ```bash
 agx run \
   -b "<Backend contract, DB optimization & adversarial test prompt>" \
-  -f "<Frontend contract, UI-Mandatory, tokens & ui-refactor.md prompt>"
+  -f "<Frontend contract, UI-Mandatory, tokens, ui-refactor.md & unslop prompt>"
 ```
 
 ### Step 4: Subagent Execution & Worktree PR Commits
@@ -61,6 +61,7 @@ agx run \
   - Implements Blade views in `resources/views/` and styles in `public/assets/`.
   - **Adopts Approved Design Tokens**: Consumes `DESIGN_TOKENS.md` and `design-tokens.css`.
   - **Refines UI with `ui-refactor.md`**: Must apply the 7 Master UI Recipes (Sharpen Message, Break Symmetry, Build Argument, Pick Winner, Scale Type, Give Color Meaning, Add Signature).
+  - **Unslops residual AI tells with `unslop`**: When the screen still reads AI-generated, run the `.agents/skills/unslop` audit and nine passes after the recipes. Follow `.agents/skills/unslop/AGENTIX.md` for precedence (approved tokens win, no `hover:scale`, named transitions, sentence-case kickers).
   - **Preserves Page Consistency**: Inspects and adheres to design patterns of existing pages (`classes.blade.php`, `about/index.blade.php`, `routine.blade.php`, `teachers/index.blade.php`).
   - Adheres to [UI-Mandatory.md](file:///c:/laragon/www/laravel-school/UI-Mandatory.md) (no dead buttons, responsive, real links).
   - Commits changes to `agent/frontend`:
@@ -97,6 +98,7 @@ agx run \
      agx vqa -u <PageURL>
      ```
    - Audit visual hierarchy, line wrapping, contrast, responsive reflow, and anti-AI-slop heuristics.
+   - Run the `unslop` audit (`references/signs.md`) as the detailed craft pass and require every remaining item to be fixed or explained.
    - Deliver `DESIGN_REVIEW.md` and `VISUAL_QA_REPORT.md`.
 4. **Iterative Feedback Loop**:
    - If any test fails, edge case breaks, N+1 query is identified, UI violates `ui-refactor.md`, or visual QA flags defects:
@@ -136,6 +138,7 @@ agx run \
 
 ## 4. Key Reference Documents
 - **Universal Operating Manual**: [USER_MANUAL.md](file:///c:/laragon/www/laravel-school/USER_MANUAL.md) (Complete guide for setup, daily commands & gates)
+- **Unslop Craft Skill**: [.agents/skills/unslop/SKILL.md](file:///c:/laragon/www/laravel-school/.agents/skills/unslop/SKILL.md) (audit + nine-pass craft method) and [AGENTIX.md](file:///c:/laragon/www/laravel-school/.agents/skills/unslop/AGENTIX.md) (precedence, ownership & gate mapping)
 - **Frontend Refactoring Framework**: [ui-refactor.md](file:///c:/laragon/www/laravel-school/ui-refactor.md) (7 master UI recipes)
 - **UI/UX Mandatory Guidelines**: [UI-Mandatory.md](file:///c:/laragon/www/laravel-school/UI-Mandatory.md) (zero placeholder buttons, responsive layout)
 - **Git Commit Standards**: [gitcommit.md](file:///c:/laragon/www/laravel-school/gitcommit.md) (Conventional Commits & push flow)

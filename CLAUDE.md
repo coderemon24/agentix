@@ -7,7 +7,7 @@ Agentix coordinates 5 specialized AI agents working concurrently across isolated
 - **`team-lead`**: Main repo / Lead worktree (`main` / `orchestration/lead`). Orchestration, OpenSpec specs, contracts, review, test gates, merge.
 - **`design-engineer`**: Main repo (`main`). UX Discovery, Visual Direction, Design Tokens, and Wireframing (Gates 1–4).
 - **`backend-engineer`**: Dedicated backend worktree (`../<project>-backend`, branch: `agent/backend`). Architecture, APIs, DB optimization (zero N+1, proper indexing), adversarial testing. Never touches frontend views.
-- **`frontend-engineer`**: Dedicated frontend worktree (`../<project>-frontend`, branch: `agent/frontend`). Blade/HTML, Tailwind CSS, 7 Master UI Recipes (`ui-refactor.md`), token adoption. Never touches backend models or DB.
+- **`frontend-engineer`**: Dedicated frontend worktree (`../<project>-frontend`, branch: `agent/frontend`). Blade/HTML, Tailwind CSS, 7 Master UI Recipes (`ui-refactor.md`), token adoption, `unslop` craft passes. Never touches backend models or DB.
 - **`visual-qa`**: Main repo (`main`). Playwright multi-device screenshots (Mobile 375px, Tablet 768px, Desktop 1440px), visual hierarchy audit, anti-AI-slop heuristics (Gate 6).
 
 ## The CLI (`agx`)
@@ -39,4 +39,8 @@ Strictly prohibit generic AI clichés:
 - No repetitive bento grids lacking functional hierarchy.
 - No placeholder buttons or dead links.
 - No mobile horizontal scrolling at 375px.
+
+For an existing screen that still reads AI-generated, run the `unslop` skill
+(`.agents/skills/unslop/SKILL.md`). Its `AGENTIX.md` file defines precedence when it meets
+`ui-refactor.md` or the approved tokens.
 

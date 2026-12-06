@@ -57,6 +57,7 @@ agx run \
 #### Frontend Engineer Mandatory Protocols:
 - **Adopt Approved Design Tokens**: Follow `DESIGN_TOKENS.md` and `design-tokens.css`.
 - **Design Consistency**: Match styling, card patterns, typography, and palette of existing app pages.
+- **Unslop Craft Pass**: When a screen still reads AI-generated, run the `.agents/skills/unslop` audit and nine passes after the 7 recipes. Resolve house conflicts with `.agents/skills/unslop/AGENTIX.md` (approved tokens win, no `hover:scale`, named transitions, sentence-case kickers).
 - **UI Refactoring Framework (`ui-refactor.md`)**:
   - Recipe 1 (Sharpen Message): Headline focal span with primary brand highlight.
   - Recipe 2 (Break Symmetry): Asymmetric 60/40 or 65/35 grid with floating anchor badges.
@@ -100,7 +101,7 @@ Run Playwright browser capture and visual audit:
 ```bash
 agx vqa -u http://127.0.0.1:8000/<route>
 ```
-Audit rendered output against `DESIGN_TOKENS.md`, `no-slop-ui`, and responsive standards. Deliver `DESIGN_REVIEW.md` and `VISUAL_QA_REPORT.md`.
+Audit rendered output against `DESIGN_TOKENS.md`, `no-slop-ui`, and responsive standards. Run the `unslop` signs audit (`references/signs.md`) as the detailed pass and resolve any remaining items. Deliver `DESIGN_REVIEW.md` and `VISUAL_QA_REPORT.md`.
 
 ### Step 9: Iterative Feedback Loop
 If any issue, broken test, N+1 query, or UI defect is detected:

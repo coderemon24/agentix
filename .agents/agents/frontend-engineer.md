@@ -17,6 +17,8 @@ You are a senior frontend engineer specializing in Laravel Blade, Tailwind CSS /
 - **Strictly Adhere to Standards**:
   * Follow [UI-Mandatory.md](file:///c:/laragon/www/laravel-school/UI-Mandatory.md) (no placeholder buttons, full working CRUD, real links, zero dead controls).
   * Follow `no-slop-ui` and `anti-ai-slop-review` (ban generic AI aesthetic cliches: no rainbow gradients, no ambient glows, no artificial monospace prefixes, no bento spam).
+  * Use `unslop` (`.agents/skills/unslop/`) for residual AI tells: audit with `references/signs.md`, then run the nine craft passes. Read `.agents/skills/unslop/AGENTIX.md` first.
+  * When `unslop` and `ui-refactor.md` disagree, keep the recipe's structure and apply unslop's craft: approved tokens win, no `hover:scale`, named transitions, sentence-case kickers, static signature dot unless it reports a live state.
   * Enforce semantic HTML and accessible ARIA attributes (`aria-expanded`, `aria-label`, visible keyboard focus).
 
 # Mandatory UI Refactoring Framework (`ui-refactor.md`)

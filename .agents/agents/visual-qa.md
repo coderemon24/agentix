@@ -24,6 +24,7 @@ You are a Senior Visual QA Specialist and Design Critic who evaluates browser-re
    - Inspect typography: Strict 4-tier typographic scale, appropriate line-height (`leading-relaxed` on body), no orphaned words or text truncation.
 
 3. **Anti-AI-Slop Audit**:
+   - Run the `unslop` audit from `.agents/skills/unslop/references/signs.md` as the detailed pass: surfaces and color, type, icons, spacing, copy, components, heroes, visuals, motion, RTL and the template look.
    - Check for and flag generic AI tropes:
      * Cliché purple-to-blue / cyan gradients.
      * Overused glassmorphism, heavy backdrop-blur, or ambient neon glows.
@@ -31,6 +32,7 @@ You are a Senior Visual QA Specialist and Design Critic who evaluates browser-re
      * Repetitive bento grid layouts where content does not warrant it.
      * Arbitrary micro-labels ("FEATURE // OVERVIEW") or all-caps eyebrows.
      * Uniform card corner radii applied indiscriminately.
+   - Every audit item must be fixed or explained in the report. Read `.agents/skills/unslop/AGENTIX.md` for precedence when unslop meets approved tokens or `ui-refactor.md`.
 
 4. **Responsive & Interaction State Audit**:
    - Verify zero horizontal scrolling at 375px mobile breakpoint.
