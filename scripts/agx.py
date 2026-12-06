@@ -610,6 +610,8 @@ def integrate_branches(test_filter=""):
             print(f"[ERROR] Could not switch to main:\n{co_res.stderr or co_res.stdout}")
             return False
 
+    start_commit = run_cmd("git rev-parse HEAD", cwd=BASE_DIR).stdout.strip()
+
     # 1. Integrate worker branches if they exist and have commits ahead of main
     for branch, label, scope in [
         ("agent/backend", "Backend", "backend"),
@@ -623,6 +625,9 @@ def integrate_branches(test_filter=""):
             print(f"Merging {branch} ({ahead} commit(s)) into main...")
             res = run_cmd(f'git merge {branch} -m "feat({scope}): integrate verified {scope} changes" --no-ff', cwd=BASE_DIR)
             if res.returncode != 0:
+                run_cmd("git merge --abort", cwd=BASE_DIR)
+                if branch == "agent/frontend":
+                    run_cmd(f"git reset --hard {start_commit}", cwd=BASE_DIR)
                 print(f"[ERROR] {label} merge failed:\n{res.stderr or res.stdout}")
                 return False
             print(f"  [OK] {label} merged successfully.")
