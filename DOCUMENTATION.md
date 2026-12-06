@@ -315,3 +315,45 @@ When building public-facing pages (`--track public`), Agentix enforces 6 quality
 1. **Gates 1–4 (Design):** Discovery → Visual Direction → Design Tokens (`.agentix/docs/ui-refactor.md`) → Wireframes.
 2. **Gate 5 (Code):** Zero N+1 queries, transactions, indexes, adversarial tests, zero dead `#` links, responsive down to `375px`.
 3. **Gate 6 (Visual QA + `unslop`):** Playwright captures (`agx vqa`) + `.agents/skills/unslop` craft audit to eliminate generic purple/cyan gradients, floating glass cards, and decorative `✨` clutter.
+
+---
+
+## 7. Independent SQA Engineer Guide (`sqa-engineer`)
+
+The **`sqa-engineer`** agent provides independent, adversarial verification after backend and frontend work are integrated. Unlike **`visual-qa`** (which inspects layout, typography, responsiveness, and anti-slop aesthetics), **`sqa-engineer`** verifies **functional correctness, contract compliance, RBAC/security, and end-to-end user flows**.
+
+### A. Role Separation & File Boundaries
+| Aspect | `visual-qa` | `sqa-engineer` |
+| :--- | :--- | :--- |
+| **Focus** | Aesthetics, 375/768/1440px reflow, WCAG contrast, `unslop` | Contract compliance, boundary/null inputs, RBAC/IDOR, HTTP/console errors, E2E flows |
+| **Workspace** | Root (`main`) | Root (`main`) — verifies integrated code |
+| **Outputs** | `DESIGN_REVIEW.md`, `VISUAL_QA_REPORT.md`, screenshots | `tests/Feature/Sqa*`, `tests/e2e/`, `.agentix/qa/<change>/QA_REPORT.md`, `smoke-report.json` |
+| **Restrictions** | Never edits app business logic | **Never edits production code** (`app/`, `routes/`, `resources/views/`); logs defects for fixes |
+
+### B. The 5-Phase Verification Workflow
+Defined in `.agents/skills/sqa-engineering/SKILL.md`:
+1. **Phase 1 — Contract Traceability:** Maps every route, permission, validation rule, and view variable in `.agentix/plans/<change>/contract.json` to test cases (`references/test-matrix-template.md`).
+2. **Phase 2 — Adversarial & Boundary Testing:** Tests nulls, empty payloads, max lengths, invalid types, missing foreign keys, duplicate submissions, and empty-list states (`references/adversarial-checklist.md`).
+3. **Phase 3 — Auth, RBAC & Security Checks:** Verifies unauthenticated rejections (`401`/`302`), role restrictions (`403`), cross-tenant/IDOR protection, and mass-assignment guards.
+4. **Phase 4 — Playwright Functional E2E Smoke (`tests/qa/e2e-smoke.js`):** Launches headless Chromium across Desktop (`1440×900`) and Mobile (`375×667`) to assert HTTP status `< 400`, zero `console.error`, zero uncaught `pageerror`, zero `5xx` responses, zero horizontal overflow, and zero dead `#` links (with `--strict`).
+5. **Phase 5 — Defect Triage & Go/No-Go Sign-Off:** Writes `.agentix/qa/<change>/QA_REPORT.md` (`references/qa-report-template.md`) with `P0`–`P3` severity ratings. Passing requires **0 `P0` (Blocker)** and **0 `P1` (Major)** defects.
+
+### C. How to Run SQA (On-Demand / Opt-In)
+SQA is intentionally **opt-in** so routine modules stay fast and token-efficient:
+
+```bash
+# 1. Run Playwright functional E2E smoke check on a live route or local HTML file
+agx qa -u http://127.0.0.1:8000/dashboard
+agx qa --file tests/visual-qa/fixtures/sample-page.html --strict
+
+# 2. Run targeted unit/feature tests + Playwright smoke + full sqa-engineer QA_REPORT.md audit
+agx qa -c p03-categories -u http://127.0.0.1:8000/admin/categories -f CategoryTest
+
+# 3. Dispatch sqa-engineer directly with a custom audit prompt
+agx d -a sqa-engineer -p "Audit invoice PDF permissions, IDOR isolation, and invalid status transitions" --tier balanced
+
+# 4. Opt-in SQA Gate at the end of a micro-session or full pipeline
+agx micro -c invoice-billing -p "Implement invoice CRUD" -f InvoiceTest --qa --qa-url http://127.0.0.1:8000/admin/invoices
+```
+
+> **In AI Chat (Antigravity / Claude Code / Cursor):** Simply ask to run SQA (or invoke `sqa-engineer` directly) and it will automatically follow `.agents/agents/sqa-engineer.md` and `.agents/skills/sqa-engineering/SKILL.md`.
