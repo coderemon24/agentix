@@ -92,11 +92,14 @@ Agentix commands are short, memorable, and support single-letter aliases:
 | **Run Parallel Workers** | `agx run-parallel -b "..." -f "..."` | `agx run -b "..." -f "..."` | Launches Backend and Frontend engineers simultaneously in their isolated worktrees. |
 | **Review Worker PR Diffs** | `agx review` | `agx diff` | Shows exact git diffs of `agent/backend` and `agent/frontend` against `main`. |
 | **Run Automated Tests** | `agx test -f <filter>` | `agx t -f <filter>` | Executes PHPUnit/test suite with optional filter. |
-| **Orchestrator Self-Test** | gx self-test | gx test --self | Executes full 24-test hermetic test suite (Unit, Worktrees, Pipeline Simulation & Visual QA). |
+| **Refresh Codebase Map** | `agx map` | — | Deterministically updates `.agentix/CODEBASE_MAP.md` (0 LLM tokens). |
+| **Split Priority Specs** | `agx specs` | — | Splits project requirements markdown into modular `.agentix/specs/` files. |
+| **Micro-Session Pipeline** | `agx micro -c <name> -p "<prompt>"` | — | Token-optimized tiered micro-session flow (Planner → Waves → Test/Fix → Merge). |
+| **Orchestrator Self-Test** | `agx self-test` | `agx test --self` | Executes full hermetic test suite (Unit, Worktrees, Pipeline Simulation & Visual QA). |
 | **Run Playwright Visual QA** | `agx visual-qa -u <URL>` | `agx vqa -u <URL>` | Launches Playwright Chromium and captures Mobile (375px), Tablet (768px), and Desktop (1440px) screenshots. |
-| **Integrate & Merge** | `agx integrate -f <filter>` | `agx merge -f <filter>` | Merges verified worker branches into `main` after test gate verification. |
-| **Push to GitHub** | `agx push -m "<commit message>"` | `agx p -m "<msg>"` | Formulates Conventional Commit and pushes to `origin main`. |
-| **Single-Command Super Flow** | `agx pipeline -c <name> -p "<prompt>"` | `agx auto -c <name> -p "<prompt>"` | Autonomous end-to-end pipeline: sync → parallel code → PR review → tests → visual QA → merge → push. |
+| **Integrate & Merge** | `agx integrate -f <filter>` | `agx merge -f <filter>` | Merges verified worker/`dev` branches into `main`, runs test gate, and pushes `origin/main` if configured. |
+| **Push to GitHub (`dev`)** | `agx push -m "<commit message>"` | `agx p -m "<msg>"` | Stages (`git add -A`), creates a Conventional Commit (auto-generated when `-m` is omitted), and pushes to `origin dev`. |
+| **Single-Command Super Flow** | `agx pipeline -c <name> -p "<prompt>"` | `agx auto -c <name> -p "<prompt>"` | Autonomous end-to-end pipeline (defaults to micro-session mode; never commits/pushes until explicit `agx push`). |
 | **Dispatch Targeted Fix** | `agx dispatch -a <agent> -p "<prompt>"` | `agx d -a <agent> -p "<prompt>"` | Dispatches corrective prompt to a specific agent in its worktree. |
 
 ---
@@ -210,7 +213,7 @@ This runs:
 5. PHPUnit / test suite gate
 6. Playwright multi-viewport screenshot capture (Gate 6)
 7. Git branch merge into `main`
-8. Git push to GitHub
+8. Completion report (no `git add`/`git commit`/`git push` until you explicitly run `agx push`)
 
 ---
 

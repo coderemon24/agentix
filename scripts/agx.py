@@ -1,7 +1,7 @@
 """
 Agentix (agx) — Universal Multi-Agent Orchestrator
 Coordinates specialized AI workers across isolated Git worktrees.
-Supports autonomous single-command feature development pipeline.
+Supports autonomous single-command feature development pipeline and token-optimized micro-sessions.
 Shorthand CLI syntax inspired by modern developer tooling.
 """
 
@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,25 @@ if hasattr(sys.stderr, 'reconfigure'):
 # Paths & Dynamic Project Configuration
 BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = BASE_DIR / ".orchestrator.json"
+AGENTIX_DIR = BASE_DIR / ".agentix"
+SPECS_DIR = AGENTIX_DIR / "specs"
+PLANS_DIR = AGENTIX_DIR / "plans"
+CODEBASE_MAP_FILE = AGENTIX_DIR / "CODEBASE_MAP.md"
+
+MODEL_TIERS = {
+    "heavy": {"model": "gemini-4-hydrogen-high", "effort": "high"},
+    "balanced": {"model": "gemini-4-hydrogen-medium", "effort": "medium"},
+    "fast": {"model": "gemini-3.8-flash-high", "effort": "medium"},
+    "lite": {"model": "gemini-3.8-flash-medium", "effort": "low"},
+}
+
+
+def resolve_model_settings(tier: str = "", model: str = "", effort: str = ""):
+    """Resolve CLI model and effort flags from tier name or explicit overrides."""
+    tier_cfg = MODEL_TIERS.get((tier or "").lower(), {})
+    resolved_model = (model or "").strip() or tier_cfg.get("model", "")
+    resolved_effort = (effort or "").strip() or tier_cfg.get("effort", "")
+    return resolved_model, resolved_effort
 
 
 def get_project_config():
@@ -32,9 +52,11 @@ def get_project_config():
             "lead": str(BASE_DIR.parent / f"{project_slug}-lead"),
             "backend": str(BASE_DIR.parent / f"{project_slug}-backend"),
             "frontend": str(BASE_DIR.parent / f"{project_slug}-frontend"),
-        }
+        },
+        "requirements_file": "",
+        "forbidden_commit_terms": [],
     }
-    
+
     # Backward compatibility: check if existing EduCore worktrees exist in this workspace
     legacy_backend = Path("C:/laragon/www/EduCore-backend")
     if legacy_backend.exists() and project_slug in ("laravel-school", "EduCore"):
@@ -54,6 +76,10 @@ def get_project_config():
                     config["project_name"] = user_cfg["project_name"]
                 if "worktrees" in user_cfg:
                     config["worktrees"].update(user_cfg["worktrees"])
+                if "requirements_file" in user_cfg:
+                    config["requirements_file"] = user_cfg["requirements_file"]
+                if isinstance(user_cfg.get("forbidden_commit_terms"), list):
+                    config["forbidden_commit_terms"] = user_cfg["forbidden_commit_terms"]
         except Exception:
             pass
 
@@ -116,35 +142,59 @@ def run_cmd(cmd, cwd=None, capture=True):
     return res
 
 
-async def run_agent_task(agent_name: str, prompt: str, worktree_dir: Path):
-    """Run a single agent task using agy CLI asynchronously."""
-    print(f"\n[AGENTIX] >>> Launching '{agent_name}' in '{worktree_dir}'...")
-    
+async def run_agent_task(
+    agent_name: str,
+    prompt: str,
+    worktree_dir: Path,
+    model: str = "",
+    effort: str = "",
+    tier: str = "",
+    disable_slash_commands: bool = False,
+    output_format: str = "",
+    json_schema: str = "",
+):
+    """Run a single agent task using agy CLI asynchronously with optional model/effort tiering."""
+    resolved_model, resolved_effort = resolve_model_settings(tier=tier, model=model, effort=effort)
+    tier_note = f" [model={resolved_model or 'default'}, effort={resolved_effort or 'default'}]"
+    print(f"\n[AGENTIX] >>> Launching '{agent_name}' in '{worktree_dir}'{tier_note}...")
+
     cmd = [
         "agy",
         "--agent", agent_name,
         "--mode", "auto",
         "--dangerously-skip-permissions",
-        "-p", prompt
     ]
-    
+    if resolved_model:
+        cmd.extend(["--model", resolved_model])
+    if resolved_effort:
+        cmd.extend(["--effort", resolved_effort])
+    if disable_slash_commands:
+        cmd.append("--disable-slash-commands")
+    if output_format:
+        cmd.extend(["--output-format", output_format])
+    if json_schema:
+        cmd.extend(["--json-schema", json_schema])
+    cmd.extend(["-p", prompt])
+
     process = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=str(worktree_dir),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE
     )
-    
+
     stdout, stderr = await process.communicate()
     out_text = stdout.decode("utf-8", errors="replace").strip()
     err_text = stderr.decode("utf-8", errors="replace").strip()
-    
+
     status_icon = "SUCCESS" if process.returncode == 0 else "FAILED"
     print(f"[AGENTIX] <<< Agent '{agent_name}' finished [{status_icon}] (code: {process.returncode})")
-    
+
     return {
         "agent": agent_name,
         "worktree": str(worktree_dir),
+        "model": resolved_model,
+        "effort": resolved_effort,
         "returncode": process.returncode,
         "stdout": out_text,
         "stderr": err_text,
@@ -156,13 +206,13 @@ def init_orchestration():
     print("=" * 70)
     print(f"  Agentix (agx): Initializing Worktrees for {PROJECT_NAME}")
     print("=" * 70)
-    
+
     # 1. Ensure git repo exists
     if not (BASE_DIR / ".git").exists():
         print("[AGENTIX] Initializing git repository...")
         run_cmd("git init", cwd=BASE_DIR)
         run_cmd('git commit --allow-empty -m "chore: initial repository setup"', cwd=BASE_DIR)
-        
+
     # 2. Setup branches and worktrees
     for role, wt in [
         ("backend", WORKTREES["backend"]),
@@ -214,7 +264,7 @@ def show_status():
         exists = wt.exists()
         branch = "Unknown"
         git_clean = "N/A"
-        
+
         if exists:
             b_res = run_cmd("git rev-parse --abbrev-ref HEAD", cwd=wt)
             if b_res.returncode == 0:
@@ -223,7 +273,7 @@ def show_status():
             if s_res.returncode == 0:
                 diff_count = len([line for line in s_res.stdout.splitlines() if line.strip()])
                 git_clean = f"Clean ({diff_count} changes)" if diff_count == 0 else f"DIRTY ({diff_count} changes)"
-        
+
         status_line = f"[{'ONLINE' if exists else 'MISSING'}] {role.upper()}"
         print(f"{status_line:<25} Branch: {branch:<20} Worktree: {wt}")
         print(f"   Git Status: {git_clean}")
@@ -297,7 +347,7 @@ def review_diffs():
     print("=== Diff: agent/backend vs main ===")
     b_diff = run_cmd("git diff main..agent/backend --stat")
     print(b_diff.stdout.strip() or "No differences.")
-    
+
     print("\n=== Diff: agent/frontend vs main ===")
     f_diff = run_cmd("git diff main..agent/frontend --stat")
     print(f_diff.stdout.strip() or "No differences.")
@@ -305,34 +355,77 @@ def review_diffs():
 
 
 def integrate_branches(test_filter=""):
-    """Integrate worker branches into main after review."""
+    """Integrate reviewed branches (worker branches / dev) into main, run tests, and push main if origin exists."""
     print("=" * 70)
-    print("  Agentix: Integrating Worker Branches into main (agx integrate)")
+    print("  Agentix: Integrating & Deploying to main (agx merge)")
     print("=" * 70)
-    
-    # 1. Integrate backend
-    print("Step 1: Merging agent/backend into main...")
-    b_res = run_cmd('git merge agent/backend -m "feat(backend): integrate verified backend changes" --no-ff', cwd=BASE_DIR)
-    if b_res.returncode != 0:
-        print(f"[ERROR] Backend merge failed:\n{b_res.stderr or b_res.stdout}")
+
+    dirty_lines = [
+        line for line in run_cmd("git status --porcelain", cwd=BASE_DIR).stdout.splitlines()
+        if line.strip() and line.strip() != "?? .orchestrator.json"
+    ]
+    if dirty_lines:
+        print("[ERROR] Working tree has uncommitted changes. Run 'agx push' first to commit them.")
         return False
-    print("  [OK] Backend merged successfully.")
-    
-    # 2. Integrate frontend
-    print("Step 2: Merging agent/frontend into main...")
-    f_res = run_cmd('git merge agent/frontend -m "feat(frontend): integrate verified frontend changes" --no-ff', cwd=BASE_DIR)
-    if f_res.returncode != 0:
-        print(f"[ERROR] Frontend merge failed:\n{f_res.stderr or f_res.stdout}")
-        return False
-    print("  [OK] Frontend merged successfully.")
-    
-    print("\nStep 3: Running automated test suite gate...")
+
+    cur_branch = run_cmd("git branch --show-current", cwd=BASE_DIR).stdout.strip()
+    if cur_branch != "main":
+        print(f"Switching from '{cur_branch}' to 'main'...")
+        co_res = run_cmd("git checkout main", cwd=BASE_DIR)
+        if co_res.returncode != 0:
+            print(f"[ERROR] Could not switch to main:\n{co_res.stderr or co_res.stdout}")
+            return False
+
+    # 1. Integrate worker branches if they exist and have commits ahead of main
+    for branch, label, scope in [
+        ("agent/backend", "Backend", "backend"),
+        ("agent/frontend", "Frontend", "frontend"),
+    ]:
+        has_branch = run_cmd(f"git show-ref --verify --quiet refs/heads/{branch}", cwd=BASE_DIR).returncode == 0
+        if not has_branch:
+            continue
+        ahead = int(run_cmd(f"git rev-list --count main..{branch}", cwd=BASE_DIR).stdout.strip() or "0")
+        if ahead > 0:
+            print(f"Merging {branch} ({ahead} commit(s)) into main...")
+            res = run_cmd(f'git merge {branch} -m "feat({scope}): integrate verified {scope} changes" --no-ff', cwd=BASE_DIR)
+            if res.returncode != 0:
+                print(f"[ERROR] {label} merge failed:\n{res.stderr or res.stdout}")
+                return False
+            print(f"  [OK] {label} merged successfully.")
+
+    # 2. Integrate reviewed dev branch if it exists and has commits ahead of main
+    has_dev = run_cmd("git show-ref --verify --quiet refs/heads/dev", cwd=BASE_DIR).returncode == 0
+    if has_dev:
+        dev_ahead = int(run_cmd("git rev-list --count main..dev", cwd=BASE_DIR).stdout.strip() or "0")
+        if dev_ahead > 0:
+            print(f"Merging dev ({dev_ahead} commit(s)) into main...")
+            d_res = run_cmd('git merge dev -m "chore(release): merge reviewed dev changes into main" --no-ff', cwd=BASE_DIR)
+            if d_res.returncode != 0:
+                print(f"[ERROR] Merge from dev failed:\n{d_res.stderr or d_res.stdout}")
+                return False
+            print("  [OK] Branch 'dev' merged into main successfully.")
+        else:
+            print("  [INFO] Branch 'dev' has no new commits ahead of main.")
+
+    print("\nRunning automated test suite gate...")
     t_code = run_tests(test_filter)
-    if t_code == 0:
-        print("[SUCCESS] All integration tests passed.")
+    if t_code != 0:
+        print("[WARNING] Tests failed during integration check. Aborting push to origin/main.")
+        return False
+    print("[SUCCESS] All integration tests passed.")
+
+    has_origin = run_cmd("git remote get-url origin", cwd=BASE_DIR).returncode == 0
+    if not has_origin:
+        print("\n[INFO] No 'origin' remote configured; skipping push to origin/main.")
+        return True
+
+    print("\nPushing 'main' to origin/main...")
+    p_res = run_cmd("git push -u origin main", cwd=BASE_DIR)
+    if p_res.returncode == 0:
+        print("[SUCCESS] 'main' pushed to origin/main.")
         return True
     else:
-        print("[WARNING] Tests failed during integration check.")
+        print(f"[ERROR] Push to origin/main failed:\n{p_res.stderr or p_res.stdout}")
         return False
 
 
@@ -348,21 +441,118 @@ def archive_change(change_name: str):
         return False
 
 
-def push_to_github(commit_message: str):
-    """Stage, commit, and push changes following gitcommit.md standards."""
-    print("[AGENTIX] Preparing GitHub commit & push (agx push)...")
-    run_cmd("git add .", cwd=BASE_DIR)
-    
-    c_res = run_cmd(f'git commit -m "{commit_message}"', cwd=BASE_DIR)
-    if c_res.returncode != 0 and "nothing to commit" not in (c_res.stdout + c_res.stderr):
-        print(f"  [WARNING] Commit output: {c_res.stderr or c_res.stdout}")
+CONVENTIONAL_COMMIT_PATTERN = re.compile(
+    r"^(feat|fix|style|refactor|docs|test|chore|perf|build|ci)(\([a-z0-9._-]+\))?:\s+(.+)$"
+)
+JUNK_COMMIT_WORDS = {
+    "wip", "test", "testing", "fix", "fixed", "asdf", "habijabi",
+    "temp", "misc", "changes", "change", "update", "updated", "done", "ok", "commit",
+}
+
+
+def validate_commit_message(commit_message: str) -> str:
+    """Enforce qualityful Conventional Commits and block configured forbidden or junk messages."""
+    msg = (commit_message or "").strip()
+    if not msg:
+        raise ValueError("Commit message cannot be empty.")
+
+    forbidden_terms = get_project_config().get("forbidden_commit_terms") or []
+    for term in forbidden_terms:
+        if term and re.search(term, msg, re.IGNORECASE):
+            raise ValueError(f"Commit message must NOT mention forbidden term matching '{term}'.")
+
+    match = CONVENTIONAL_COMMIT_PATTERN.match(msg)
+    if not match:
+        raise ValueError(
+            "Commit message must follow Conventional Commits (e.g. 'feat(scope): clear summary of changes')."
+        )
+
+    subject = match.group(3).strip()
+    words = [w.strip(".,!?:;()[]{}\"'`").lower() for w in subject.split() if w.strip(".,!?:;()[]{}\"'`")]
+    if len(subject) < 10 or len(words) < 3 or all(w in JUNK_COMMIT_WORDS for w in words):
+        raise ValueError(
+            "Commit message is too vague or low-quality; provide at least 3 meaningful words describing the change."
+        )
+    return msg
+
+
+def generate_commit_message() -> str:
+    """Generate a clean Conventional Commit message from currently staged files."""
+    diff_res = run_cmd("git diff --cached --name-only", cwd=BASE_DIR)
+    files = [line.strip() for line in diff_res.stdout.splitlines() if line.strip()]
+
+    if not files:
+        return "chore(repo): sync repository state"
+
+    has_views = any(f.startswith("resources/views/") or f.startswith("public/assets/") for f in files)
+    has_backend = any(f.startswith(("app/", "database/", "routes/")) for f in files)
+    has_tests = any(f.startswith("tests/") for f in files)
+    has_docs = any(f.startswith("openspec/") or f.endswith(".md") for f in files)
+    has_tooling = any(f in ("scripts/agx.py", "agx", "agx.cmd", "agentix", "agentix.cmd", ".cursorrules") for f in files)
+
+    if has_views and has_backend:
+        return "feat(portal): update frontend views and backend modules"
+    if has_views:
+        return "feat(frontend): update UI views and client assets"
+    if has_backend:
+        return "feat(backend): update application controllers, routes, and models"
+    if has_tooling:
+        return "chore(agentix): update orchestration CLI and project rules"
+    if has_tests:
+        return "test(suite): update automated test coverage"
+    if has_docs:
+        return "docs(openspec): update project specifications and documentation"
+    return "chore(repo): update project files"
+
+
+def push_to_github(commit_message: str = ""):
+    """Ensure 'dev' branch exists, stage changes, commit with Conventional Commit, and push to origin/dev."""
+    print("[AGENTIX] Preparing GitHub push to 'dev' (agx push)...")
+
+    explicit_msg = commit_message.strip() if commit_message and commit_message.strip() else ""
+    if explicit_msg:
+        try:
+            explicit_msg = validate_commit_message(explicit_msg)
+        except ValueError as exc:
+            print(f"  [ERROR] {exc}")
+            return False
+
+    cur_branch = run_cmd("git branch --show-current", cwd=BASE_DIR).stdout.strip()
+    if cur_branch != "dev":
+        has_dev = run_cmd("git show-ref --verify --quiet refs/heads/dev", cwd=BASE_DIR).returncode == 0
+        if has_dev:
+            print(f"  -> Switching from '{cur_branch}' to existing 'dev' branch...")
+            co_res = run_cmd("git checkout dev", cwd=BASE_DIR)
+        else:
+            print(f"  -> Branch 'dev' not found; creating 'dev' from '{cur_branch or 'HEAD'}'...")
+            co_res = run_cmd("git checkout -b dev", cwd=BASE_DIR)
+        if co_res.returncode != 0:
+            print(f"  [FAIL] Could not switch to 'dev' branch:\n{co_res.stderr or co_res.stdout}")
+            return False
+
+    run_cmd("git add -A", cwd=BASE_DIR)
+    has_staged = run_cmd("git diff --cached --quiet", cwd=BASE_DIR).returncode != 0
+    if has_staged:
+        raw_msg = explicit_msg if explicit_msg else generate_commit_message()
+        try:
+            final_msg = validate_commit_message(raw_msg)
+        except ValueError as exc:
+            print(f"  [ERROR] {exc}")
+            return False
+
+        safe_msg = final_msg.replace('"', '\\"')
+        c_res = run_cmd(f'git commit -m "{safe_msg}"', cwd=BASE_DIR)
+        if c_res.returncode != 0:
+            print(f"  [FAIL] Commit failed:\n{c_res.stderr or c_res.stdout}")
+            return False
+        print(f"  [OK] Local commit created on 'dev': {final_msg}")
     else:
-        print("  [OK] Local commit created.")
-        
-    print("  -> Pushing to origin main...")
-    p_res = run_cmd("git push -u origin main", cwd=BASE_DIR)
+        print("  [INFO] Working tree clean; pushing existing local commits on 'dev'.")
+
+    print("  -> Pushing to origin dev...")
+    p_res = run_cmd("git push -u origin dev", cwd=BASE_DIR)
     if p_res.returncode == 0:
-        print("  [SUCCESS] All changes successfully pushed to origin/main.")
+        print("  [SUCCESS] All changes pushed to origin/dev. Review and run 'agx merge' to deploy to main.")
         return True
     else:
         print(f"  [FAIL] Push failed:\n{p_res.stderr or p_res.stdout}")
@@ -473,6 +663,260 @@ def export_project(output_path: str = "", format_type: str = "zip"):
     return str(target_path), len(files_to_pack)
 
 
+def detect_ui_track(change_name: str = "", prompt: str = "") -> str:
+    """Detect whether a task targets the Admin Panel ('admin') or Public Portal ('public')."""
+    text = f"{change_name} {prompt}".lower()
+    admin_markers = (
+        "admin", "rbac", "role", "permission", "audit", "2fa", "user-management",
+        "site-settings", "static-pages", "priority", "cms", "dashboard", "analytics",
+        "menu-builder", "geo", "breaking-news", "advertisement", "ad-engine",
+        "sitemap", "push-notification", "newsletter", "jobs-cms",
+        "utilities", "microsite", "crud", "formrequest", "datatable",
+    )
+    if any(marker in text for marker in admin_markers):
+        return "admin"
+    return "public"
+
+
+def _find_requirements_file(explicit_path: Path = None) -> Path:
+    """Locate the project requirements markdown file dynamically."""
+    if explicit_path and explicit_path.exists():
+        return explicit_path
+    cfg_req = (get_project_config().get("requirements_file") or "").strip()
+    if cfg_req:
+        candidate = Path(cfg_req) if Path(cfg_req).is_absolute() else (BASE_DIR / cfg_req)
+        if candidate.exists():
+            return candidate
+    for pattern in ("*_REQUIREMENTS.md", "REQUIREMENTS.md", "*_PRD.md", "PRD.md"):
+        matches = sorted(BASE_DIR.glob(pattern))
+        if matches:
+            return matches[0]
+    return BASE_DIR / "REQUIREMENTS.md"
+
+
+def generate_codebase_map(output_path: Path = None) -> Path:
+    """Deterministically generate a compact (<150 line) codebase index at .agentix/CODEBASE_MAP.md."""
+    target = output_path or CODEBASE_MAP_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    def _list_php(rel_dir: str, strip_suffix: str = "") -> list:
+        base = BASE_DIR / rel_dir
+        if not base.exists():
+            return []
+        items = []
+        for p in sorted(base.rglob("*.php")):
+            rel = p.relative_to(base).as_posix().replace(".php", "")
+            if strip_suffix and rel.endswith(strip_suffix):
+                rel = rel[:-len(strip_suffix)]
+            items.append(rel)
+        return items
+
+    def _extract_tables() -> list:
+        mig_dir = BASE_DIR / "database" / "migrations"
+        if not mig_dir.exists():
+            return []
+        tables = []
+        pattern = re.compile(r"Schema::create\(\s*['\"]([a-zA-Z0-9_]+)['\"]")
+        for p in sorted(mig_dir.glob("*.php")):
+            try:
+                content = p.read_text(encoding="utf-8", errors="ignore")
+                for m in pattern.findall(content):
+                    if m not in tables:
+                        tables.append(m)
+            except OSError:
+                continue
+        return tables
+
+    def _extract_admin_route_prefixes() -> list:
+        rfile = BASE_DIR / "routes" / "admin.php"
+        if not rfile.exists():
+            return []
+        content = rfile.read_text(encoding="utf-8", errors="ignore")
+        names = re.findall(r"->name\(\s*['\"]([^'\"]+)['\"]", content)
+        prefixes = []
+        for n in names:
+            parts = n.split(".")
+            key = ".".join(parts[:2]) if len(parts) >= 2 else n
+            if key not in prefixes:
+                prefixes.append(key)
+        return prefixes
+
+    models = _list_php("app/Models")
+    services = _list_php("app/Services")
+    policies = _list_php("app/Policies")
+    events = _list_php("app/Events")
+    listeners = _list_php("app/Listeners")
+    controllers = _list_php("app/Http/Controllers")
+    requests = _list_php("app/Http/Requests")
+    tables = _extract_tables()
+    admin_routes = _extract_admin_route_prefixes()
+
+    slug = BASE_DIR.name.lower().replace("-", "_")
+    nav_cfg = f"config/{slug}.php" if (BASE_DIR / "config" / f"{slug}.php").exists() else "config/"
+
+    admin_comp_dir = BASE_DIR / "resources" / "views" / "components" / "admin"
+    admin_components = (
+        sorted(p.name.replace(".blade.php", "") for p in admin_comp_dir.glob("*.blade.php"))
+        if admin_comp_dir.exists() else []
+    )
+    admin_view_dir = BASE_DIR / "resources" / "views" / "admin"
+    admin_view_dirs = (
+        sorted(p.name for p in admin_view_dir.iterdir() if p.is_dir())
+        if admin_view_dir.exists() else []
+    )
+
+    lines = [
+        f"# {PROJECT_NAME} Codebase Map (Auto-Generated — Do Not Edit Manually)",
+        "",
+        "Read this index BEFORE searching directories. Only open files listed in your slice contract.",
+        "",
+        "## 1. Database Tables (from `database/migrations/`)",
+        f"- {', '.join(f'`{t}`' for t in tables) or 'None'}",
+        "",
+        "## 2. Backend Architecture",
+        f"- **Models (`app/Models/`)**: {', '.join(models) or 'None'}",
+        f"- **Policies (`app/Policies/`)**: {', '.join(policies) or 'None'}",
+        f"- **Services (`app/Services/`)**: {', '.join(services) or 'None'}",
+        f"- **Events (`app/Events/`)**: {', '.join(events) or 'None'}",
+        f"- **Listeners (`app/Listeners/`)**: {', '.join(listeners) or 'None'}",
+        f"- **Controllers (`app/Http/Controllers/`)**: {', '.join(controllers) or 'None'}",
+        f"- **FormRequests (`app/Http/Requests/`)**: {', '.join(requests) or 'None'}",
+        "",
+        "## 3. Routing & Navigation",
+        f"- **Admin Route Groups (`routes/admin.php`)**: {', '.join(f'`{r}.*`' for r in admin_routes) or 'None'}",
+        f"- **Navigation Config**: `{nav_cfg}`",
+        "",
+        "## 4. Admin Blade Contract (`resources/views/layouts/admin.blade.php`)",
+        "- Extend `@extends('layouts.admin')`; use `@section('title', '...')`, `@section('admin-content')`, `@push('styles')`, `@section('scripts')`.",
+        "- Wrap content in `<div class=\"main-content\"><div class=\"page-content mb-4\"><div class=\"container-fluid\">`.",
+        f"- **Reusable Components (`<x-admin.*>`)**: {', '.join(f'`<x-admin.{c}>`' for c in admin_components) or 'None'}",
+        f"- **Existing Admin View Modules (`resources/views/admin/`)**: {', '.join(admin_view_dirs) or 'None'}",
+        "",
+        "## 5. Modular Specs (`.agentix/specs/`)",
+        "- Read ONLY the spec file matching your target Priority (e.g., `.agentix/specs/p03-categories-menus.md`), NOT the full requirements doc.",
+        "",
+    ]
+
+    target.write_text("\n".join(lines), encoding="utf-8")
+    print(f"[AGENTIX] Codebase map updated: {target} ({len(lines)} lines)")
+    return target
+
+
+PRIORITY_SPEC_SLUGS = {
+    0: "p00-foundation",
+    1: "p01-users-rbac-audit",
+    2: "p02-site-identity-pages",
+    3: "p03-categories-menus",
+    4: "p04-geo-management",
+    5: "p05-articles-cms",
+    6: "p06-breaking-news",
+    7: "p07-multimedia-opinion",
+    8: "p08-ads-monetization",
+    9: "p09-seo-sitemaps",
+    10: "p10-push-newsletter",
+    11: "p11-jobs-utilities",
+    12: "p12-events-tournaments",
+    13: "p13-analytics-dashboard",
+}
+
+
+def split_requirements_specs(source_path: Path = None, output_dir: Path = None) -> list:
+    """Split a project requirements markdown file into per-priority spec files under .agentix/specs/."""
+    src = _find_requirements_file(source_path)
+    out_dir = output_dir or SPECS_DIR
+    if not src.exists():
+        print(f"[AGENTIX] Warning: Requirements file not found at {src}")
+        return []
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    text = src.read_text(encoding="utf-8")
+    lines = text.splitlines()
+
+    created_files = []
+    markers = []
+    p_re = re.compile(r"^###\s+Priority\s+(\d+):\s*(.+)$")
+    s_re = re.compile(r"^##\s+4\.\s+Database Relational Entity Architecture")
+
+    for idx, line in enumerate(lines):
+        m_p = p_re.match(line)
+        if m_p:
+            markers.append((idx, "priority", int(m_p.group(1)), m_p.group(2).strip()))
+            continue
+        if s_re.match(line):
+            markers.append((idx, "erd", None, "ERD & Scaling Strategy"))
+
+    index_lines = [
+        "# Modular Priority Specs Index",
+        "",
+        f"Load ONLY the relevant priority file instead of the full `{src.name}`.",
+        "",
+    ]
+
+    for i, (start_idx, kind, p_num, title) in enumerate(markers):
+        end_idx = markers[i + 1][0] if i + 1 < len(markers) else len(lines)
+        chunk = "\n".join(lines[start_idx:end_idx]).strip() + "\n"
+        if kind == "priority":
+            slug = PRIORITY_SPEC_SLUGS.get(p_num, f"p{p_num:02d}-module")
+            dest = out_dir / f"{slug}.md"
+            index_lines.append(f"- **Priority {p_num}**: `{dest.name}` — {title}")
+        else:
+            dest = out_dir / "erd-and-scaling.md"
+            index_lines.append(f"- **Architecture**: `{dest.name}` — {title}")
+
+        dest.write_text(chunk, encoding="utf-8")
+        created_files.append(dest)
+
+    readme = out_dir / "README.md"
+    readme.write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+    created_files.append(readme)
+    print(f"[AGENTIX] Split {len(created_files)} modular spec files into {out_dir}")
+    return created_files
+
+
+def resolve_spec_file(change_name: str = "", prompt: str = "", explicit_spec: str = "") -> str:
+    """Resolve the single smallest relevant spec file path for a feature or priority."""
+    if explicit_spec:
+        candidate = Path(explicit_spec)
+        if not candidate.is_absolute():
+            candidate = BASE_DIR / explicit_spec
+        if candidate.exists():
+            return str(candidate.relative_to(BASE_DIR).as_posix())
+
+    req_file = _find_requirements_file()
+    fallback_req = req_file.name if req_file.exists() else "REQUIREMENTS.md"
+
+    if not SPECS_DIR.exists():
+        return fallback_req
+
+    text = f"{change_name} {prompt}".lower()
+    m = re.search(r"(?:priority|prio|\bp)\s*[-_:]?\s*(\d{1,2})\b", text)
+    if m:
+        p_num = int(m.group(1))
+        slug = PRIORITY_SPEC_SLUGS.get(p_num)
+        if slug and (SPECS_DIR / f"{slug}.md").exists():
+            return f".agentix/specs/{slug}.md"
+
+    keyword_map = [
+        (("foundation", "media-studio", "ckeditor"), "p00-foundation"),
+        (("rbac", "2fa", "audit", "user-management", "role", "permission"), "p01-users-rbac-audit"),
+        (("site-identity", "site-settings", "static-page", "branding", "watermark"), "p02-site-identity-pages"),
+        (("category", "categories", "menu", "taxonomy", "ticker"), "p03-categories-menus"),
+        (("geo", "division", "district", "upazila", "country-map"), "p04-geo-management"),
+        (("article", "news", "cms", "live-blog", "revision"), "p05-articles-cms"),
+        (("breaking", "flash-alert"), "p06-breaking-news"),
+        (("video", "photo", "multimedia", "opinion", "columnist"), "p07-multimedia-opinion"),
+        (("ad", "ads", "advertisement", "monetization"), "p08-ads-monetization"),
+        (("seo", "sitemap", "rss", "redirect", "indexing"), "p09-seo-sitemaps"),
+        (("push", "notification", "newsletter", "subscriber"), "p10-push-newsletter"),
+        (("job", "career", "prayer", "namaz", "weather", "zakat", "market"), "p11-jobs-utilities"),
+        (("event", "tournament", "election", "poll", "microsite"), "p12-events-tournaments"),
+        (("dashboard", "analytics", "visitor", "ctr"), "p13-analytics-dashboard"),
+    ]
+    for keywords, slug in keyword_map:
+        if any(kw in text for kw in keywords) and (SPECS_DIR / f"{slug}.md").exists():
+            return f".agentix/specs/{slug}.md"
+
+    return ".agentix/specs/README.md" if (SPECS_DIR / "README.md").exists() else fallback_req
 
 
 def enrich_backend_prompt(raw_prompt: str, change_name: str = "") -> str:
@@ -495,13 +939,35 @@ MANDATORY ARCHITECTURAL & DATABASE OPTIMIZATION STANDARDS:
    - Actively try to break the code by testing: null inputs, invalid data types, tenant boundary violations, empty records, and duplicate submissions.
    - If tests fail or bugs are exposed, fix the implementation immediately and re-run tests until 100% green.
 5. Worktree Commit & PR:
-   - When verified, stage changes and commit: `git commit -m "feat(backend): <detailed summary>"`
+   - When verified, stage changes and create 1 qualityful Conventional Commit: `git commit -m "feat(backend): <detailed summary>"`
+   - NEVER create junk/WIP commits and NEVER push to GitHub.
    - Output summary of files created/changed, tests executed, and commit SHA.
 """
 
 
-def enrich_frontend_prompt(raw_prompt: str, change_name: str = "") -> str:
-    """Enrich the frontend prompt with design tokens, ui-refactor.md, and UI-Mandatory standards."""
+def enrich_admin_frontend_prompt(raw_prompt: str, change_name: str = "") -> str:
+    """Lean Admin Panel Blade directive avoiding public-portal ui-refactor bloat."""
+    return f"""### ADMIN FRONTEND DIRECTIVE ({PROJECT_NAME} Admin Blade)
+Feature / Module Context: {change_name or 'Admin UI Implementation'}
+
+{raw_prompt}
+
+ADMIN BLADE CONTRACT (CONCISE):
+1. Layout: `@extends('layouts.admin')` with `@section('title')`, `@section('admin-content')`, `@push('styles')`, `@section('scripts')`.
+2. Structure: Wrap inside `<div class="main-content"><div class="page-content mb-4"><div class="container-fluid">` and `<x-admin.page-header>`.
+3. Reuse Components: Use existing `<x-admin.*>` components (`page-header`, `alert-banner`, `ckeditor`, `choices-select`, `datetime-picker`) and Bootstrap 5 / existing project utility classes.
+4. Reference Only: Read at most 1 existing admin module view — DO NOT scan public portal views or `ui-refactor.md`.
+5. Compliance: Zero dead buttons/links, dark+light mode safe, mobile responsive, accessible labels.
+6. Git Rule: Do NOT run `git add`, `git commit`, or `git push`. Output only changed file paths and check status.
+"""
+
+
+def enrich_frontend_prompt(raw_prompt: str, change_name: str = "", track: str = "public") -> str:
+    """Enrich the frontend prompt based on track ('public', 'admin', or 'auto')."""
+    resolved_track = detect_ui_track(change_name, raw_prompt) if track == "auto" else track
+    if resolved_track == "admin":
+        return enrich_admin_frontend_prompt(raw_prompt, change_name)
+
     return f"""### FRONTEND TASK DIRECTIVE ({PROJECT_NAME} UI/UX)
 Feature / Module Context: {change_name or 'UI Implementation'}
 
@@ -512,7 +978,7 @@ MANDATORY UI/UX & REFACTORING STANDARDS:
    - Ingest approved design tokens from `DESIGN_TOKENS.md` and `design-tokens.css`.
    - Inspect existing production views or reference templates in `resources/views/`.
    - Adhere to the established layout container, card styling, typography, and color palette.
-2. Mandatory UI Refinement via `ui-refactor.md`:
+2. Mandatory UI Refinement via `ui-refactor.md` & `unslop`:
    Apply the 7 Master UI Recipes from `ui-refactor.md` to refine the interface:
    - Recipe 1 (Sharpen Message): Clear promise headline with ONE focal accent span.
    - Recipe 2 (Break Symmetry): Asymmetric 60/40 or 65/35 grid (`lg:grid-cols-12`) with floating anchor badges.
@@ -521,25 +987,343 @@ MANDATORY UI/UX & REFACTORING STANDARDS:
    - Recipe 5 (Scale the Type): 4-tier scale (Headline text-3xl to 5xl, Card text-lg to 2xl, Body text-sm to base with leading-relaxed, Kicker text-xs).
    - Recipe 6 (Give Color Meaning): Brand accent for identity, warm amber strictly for Primary CTAs/conversions, notice sky-blue for alerts, calm neutral base (`border-slate-200/90`).
    - Recipe 7 (Add a Signature): Section kicker with pulsing dot (`.section-kicker-dot`), hairline dividers, and micro-interactions.
+   - If the screen still reads AI-generated, run the `.agents/skills/unslop` audit and nine passes following `.agents/skills/unslop/AGENTIX.md`.
 3. UI-Mandatory Compliance:
    - No placeholder buttons or dead links. All buttons/links must have valid actionable targets or routes.
    - Full responsive support (mobile natural stack, desktop editorial grid).
 4. Worktree Commit & PR:
-   - Stage changes and commit: `git commit -m "feat(frontend): <detailed summary>"`
+   - Stage changes and create 1 qualityful Conventional Commit: `git commit -m "feat(frontend): <detailed summary>"`
+   - NEVER create junk/WIP commits and NEVER push to GitHub.
    - Output summary of views/components modified, responsiveness checks, and commit SHA.
 """
 
 
-async def run_feature_pipeline(change_name: str, prompt: str, test_filter: str = "", skip_archive: bool = False, skip_push: bool = False, visual_qa_url: str = ""):
+def _rel_display(path: Path) -> str:
+    """Return a clean repo-relative POSIX path when inside BASE_DIR, else string path."""
+    try:
+        return path.relative_to(BASE_DIR).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def enrich_micro_slice_prompt(
+    slice_cfg: dict,
+    plan_file: Path,
+    contract: dict,
+    change_name: str,
+    track: str = "admin",
+) -> str:
+    """Build a token-efficient bounded prompt for a single micro-session slice."""
+    allowlist = slice_cfg.get("files_allowlist") or []
+    allow_text = ", ".join(allowlist) if allowlist else "Only files directly needed for this slice"
+    contract_json = json.dumps(contract, ensure_ascii=False, indent=2)
+    agent = slice_cfg.get("agent", "backend-engineer")
+    role_rules = (
+        "Thin Controllers, FormRequests, Policies, Services, zero N+1 (`with()`), proper indexes, `DB::transaction()`, and targeted PHPUnit tests."
+        if agent == "backend-engineer"
+        else (
+            "Extend `layouts.admin` (`@section('admin-content')`, `<x-admin.page-header>`), Bootstrap 5 / project utilities, zero dead links, responsive."
+            if track == "admin"
+            else "Follow existing portal views, responsive layout, zero dead buttons/links, no AI slop (`.agents/skills/unslop/` if needed)."
+        )
+    )
+
+    return f"""[MICRO-SESSION SLICE: {slice_cfg.get('id', 'slice')} | CHANGE: {change_name}]
+Task: {slice_cfg.get('prompt', '')}
+
+CONTEXT BOUNDARIES (STRICT TOKEN-SAVING RULES):
+1. Read `.agentix/CODEBASE_MAP.md` and `{_rel_display(plan_file)}` ONLY if needed; do NOT scan unrelated directories or read full requirements docs.
+2. Allowed Files Scope: {allow_text}
+3. Shared Contract:
+```json
+{contract_json}
+```
+4. Engineering Rules: {role_rules}
+5. Git Gate: NEVER run `git add`, `git commit`, or `git push`.
+6. Compressed Output: Reply in <= 10 lines listing only changed `path:line`, commands/tests run, and PASS/BLOCKED status.
+"""
+
+
+def build_planner_prompt(change_name: str, raw_prompt: str, spec_rel_path: str, track: str) -> str:
+    """Build a compact prompt for Micro-Session 0 (Architect/Planner)."""
+    return f"""Create a micro-session execution plan for `{change_name}` (track: `{track}`).
+
+User Request:
+{raw_prompt}
+
+Read ONLY:
+1. `.agentix/CODEBASE_MAP.md`
+2. `{spec_rel_path}`
+
+Output ONLY valid JSON (no markdown commentary outside JSON) matching this structure:
+{{
+  "track": "{track}",
+  "test_filter": "PascalCaseTestName",
+  "contract": {{
+    "tables": ["..."],
+    "models": ["..."],
+    "routes": [{{"method": "GET", "uri": "/admin/...", "name": "admin...."}}],
+    "permissions": ["..."],
+    "view_vars": {{}}
+  }},
+  "slices": [
+    {{
+      "id": "slice-1-schema",
+      "agent": "backend-engineer",
+      "tier": "fast",
+      "depends_on": [],
+      "files_allowlist": ["database/migrations/...", "app/Models/..."],
+      "prompt": "Exact concise instructions for this slice."
+    }}
+  ]
+}}
+
+Rules for slices:
+- Split into 3 to 5 focused slices max (sweet spot: avoid >5 slices).
+- Use `tier`: `"fast"` for migrations, models, FormRequests, standard CRUD Blade views; `"balanced"` for services, policies, controllers, tests.
+- Put independent slices with empty/satisfied `depends_on` so they run in parallel.
+- Do NOT edit application code in this planning step.
+"""
+
+
+def build_default_micro_slices(change_name: str, raw_prompt: str, track: str) -> dict:
+    """Deterministic fallback plan if planner output cannot be parsed."""
+    test_filter = "".join(word.capitalize() for word in re.split(r"[-_\s]+", change_name) if word) + "Test"
+    return {
+        "track": track,
+        "test_filter": test_filter,
+        "contract": {
+            "change": change_name,
+            "summary": raw_prompt[:300],
+        },
+        "slices": [
+            {
+                "id": "slice-1-backend-data",
+                "agent": "backend-engineer",
+                "tier": "fast",
+                "depends_on": [],
+                "files_allowlist": ["database/migrations/", "app/Models/", "app/Policies/", "app/Http/Requests/"],
+                "prompt": f"Implement database migrations, Eloquent models with casts/relations/indexes, Policies, and FormRequests for: {raw_prompt}",
+            },
+            {
+                "id": "slice-2-backend-logic-tests",
+                "agent": "backend-engineer",
+                "tier": "balanced",
+                "depends_on": ["slice-1-backend-data"],
+                "files_allowlist": ["app/Services/", "app/Http/Controllers/", "routes/", "config/", "tests/Feature/", "tests/Unit/"],
+                "prompt": f"Implement Service, thin Controller, routes/nav config, and Feature/Unit adversarial tests for: {raw_prompt}. Run targeted tests.",
+            },
+            {
+                "id": "slice-3-frontend-views",
+                "agent": "frontend-engineer",
+                "tier": "fast",
+                "depends_on": ["slice-1-backend-data"],
+                "files_allowlist": ["resources/views/"],
+                "prompt": f"Implement Blade/UI views matching backend routes/view contracts for: {raw_prompt}",
+            },
+        ],
+    }
+
+
+def parse_planner_output(raw_text: str, change_name: str, raw_prompt: str, track: str) -> dict:
+    """Extract JSON plan from agy planner stdout (supports plain JSON, code fences, or agy JSON envelope)."""
+    text = (raw_text or "").strip()
+    candidates = [text]
+
+    # Unwrap agy --output-format json envelope if present
+    try:
+        outer = json.loads(text)
+        if isinstance(outer, dict):
+            if "slices" in outer and isinstance(outer["slices"], list):
+                return outer
+            for key in ("result", "output", "response", "text", "content"):
+                val = outer.get(key)
+                if isinstance(val, str):
+                    candidates.insert(0, val)
+                elif isinstance(val, dict) and "slices" in val:
+                    return val
+    except Exception:
+        pass
+
+    for candidate in candidates:
+        fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", candidate, re.DOTALL)
+        if fenced:
+            try:
+                parsed = json.loads(fenced.group(1))
+                if isinstance(parsed, dict) and isinstance(parsed.get("slices"), list) and parsed["slices"]:
+                    return parsed
+            except Exception:
+                pass
+
+        brace_start = candidate.find("{")
+        brace_end = candidate.rfind("}")
+        if brace_start != -1 and brace_end > brace_start:
+            try:
+                parsed = json.loads(candidate[brace_start:brace_end + 1])
+                if isinstance(parsed, dict) and isinstance(parsed.get("slices"), list) and parsed["slices"]:
+                    return parsed
+            except Exception:
+                pass
+
+    return build_default_micro_slices(change_name, raw_prompt, track)
+
+
+async def run_micro_pipeline(
+    change_name: str,
+    prompt: str,
+    spec_file: str = "",
+    test_filter: str = "",
+    track: str = "auto",
+    visual_qa_url: str = "",
+    skip_archive: bool = False,
+    skip_push: bool = True,
+):
+    """Execute token-optimized autonomous micro-session pipeline (Planner -> Wave Slices -> Targeted Test/Fix -> Integrate)."""
+    print("\n" + "=" * 70)
+    print(f"  Agentix (agx): Autonomous Micro-Session Pipeline for '{change_name}'")
+    print("=" * 70)
+
+    resolved_track = detect_ui_track(change_name, prompt) if track == "auto" else track
+
+    print("\n>>> Phase 1: Pre-flight Sync & Codebase Map Refresh...")
+    sync_worktrees()
+    if not SPECS_DIR.exists():
+        split_requirements_specs()
+    generate_codebase_map()
+    spec_rel_path = resolve_spec_file(change_name, prompt, explicit_spec=spec_file)
+    print(f"  [SPEC] Using focused spec: {spec_rel_path} (track={resolved_track})")
+
+    print("\n>>> Phase 2: Micro-Session 0 — Architect Planner (heavy tier)...")
+    planner_prompt = build_planner_prompt(change_name, prompt, spec_rel_path, resolved_track)
+    planner_res = await run_agent_task(
+        "team-lead",
+        planner_prompt,
+        BASE_DIR,
+        tier="heavy",
+        disable_slash_commands=True,
+    )
+    plan_data = parse_planner_output(planner_res.get("stdout", ""), change_name, prompt, resolved_track)
+
+    plan_dir = PLANS_DIR / change_name
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    plan_file = plan_dir / "slices.json"
+    plan_file.write_text(json.dumps(plan_data, indent=2, ensure_ascii=False), encoding="utf-8")
+    slices = plan_data.get("slices", [])
+    contract = plan_data.get("contract", {})
+    print(f"  [PLAN] Saved {len(slices)} micro-slices to {_rel_display(plan_file)}")
+
+    print("\n>>> Phase 3: Executing Micro-Session Waves...")
+    completed = set()
+    remaining = list(slices)
+    wave_num = 1
+    while remaining:
+        ready = [s for s in remaining if all(dep in completed for dep in (s.get("depends_on") or []))]
+        if not ready:
+            ready = [remaining[0]]
+
+        print(f"  -> Wave {wave_num}: launching {len(ready)} micro-slice(s)...")
+        wave_tasks = []
+        for s in ready:
+            agent_name = s.get("agent", "backend-engineer")
+            if agent_name not in AGENTS:
+                agent_name = "backend-engineer"
+            tier = s.get("tier", "fast")
+            slice_prompt = enrich_micro_slice_prompt(s, plan_file, contract, change_name, track=resolved_track)
+            wave_tasks.append(
+                run_agent_task(
+                    agent_name,
+                    slice_prompt,
+                    AGENTS[agent_name]["worktree"],
+                    tier=tier,
+                    disable_slash_commands=True,
+                )
+            )
+
+        wave_results = await asyncio.gather(*wave_tasks)
+        for s, res in zip(ready, wave_results):
+            print(f"     [{s.get('id')}] ({s.get('tier', 'fast')}) -> exit {res['returncode']}")
+            completed.add(s.get("id"))
+        remaining = [s for s in remaining if s.get("id") not in completed]
+        wave_num += 1
+
+    print("\n>>> Phase 4: Review & Targeted Test Gate...")
+    review_diffs()
+    filter_target = test_filter or plan_data.get("test_filter") or change_name.replace("-", "").replace("_", "")
+    test_code = run_tests(filter_target)
+
+    if test_code != 0:
+        print("\n>>> Phase 4b: Targeted Auto-Fix Micro-Session (balanced tier)...")
+        fix_prompt = (
+            f"Targeted test run `php artisan test --filter={filter_target}` failed for `{change_name}`. "
+            f"Run `php artisan test --filter={filter_target}`, fix ONLY the failing code/tests per `{_rel_display(plan_file)}`, "
+            "and re-run until green. Do NOT run git add/commit/push."
+        )
+        await run_agent_task(
+            "backend-engineer",
+            fix_prompt,
+            AGENTS["backend-engineer"]["worktree"],
+            tier="balanced",
+            disable_slash_commands=True,
+        )
+        test_code = run_tests(filter_target)
+
+    print("\n>>> Phase 5: Integration & Codebase Map Refresh...")
+    integrated = integrate_branches(filter_target)
+    if not integrated:
+        print("[ERROR] Integration failed. Inspect git status.")
+        return False
+
+    generate_codebase_map()
+
+    if visual_qa_url:
+        vqa_out = str(BASE_DIR / "tests" / "visual-qa" / "screenshots" / change_name)
+        run_visual_qa(url=visual_qa_url, output_dir=vqa_out)
+
+    if not skip_archive:
+        archive_change(change_name)
+
+    if not skip_push:
+        commit_msg = f"feat({change_name}): implement module via micro-session pipeline"
+        push_to_github(commit_msg)
+
+    print("\n" + "=" * 70)
+    print(f"  [SUCCESS] Micro-Session Pipeline Complete for '{change_name}'!")
+    print("=" * 70 + "\n")
+    return True
+
+
+async def run_feature_pipeline(
+    change_name: str,
+    prompt: str,
+    test_filter: str = "",
+    skip_archive: bool = False,
+    skip_push: bool = True,
+    visual_qa_url: str = "",
+    micro: bool = False,
+    track: str = "auto",
+    spec_file: str = "",
+):
     """Execute complete end-to-end autonomous feature development pipeline."""
+    if micro:
+        return await run_micro_pipeline(
+            change_name=change_name,
+            prompt=prompt,
+            spec_file=spec_file,
+            test_filter=test_filter,
+            track=track,
+            visual_qa_url=visual_qa_url,
+            skip_archive=skip_archive,
+            skip_push=skip_push,
+        )
+
     print("\n" + "=" * 70)
     print(f"  Agentix (agx): Autonomous Feature Pipeline for '{change_name}'")
     print("=" * 70)
-    
+
     # 1. Pre-flight sync
     print("\n>>> Phase 1: Pre-flight Worktree Sync (agx sync)...")
     sync_worktrees()
-    
+
     # 2. OpenSpec check / proposal initialization
     print(f"\n>>> Phase 2: Verifying OpenSpec Change '{change_name}'...")
     check_change = run_cmd(f"{OPENSPEC_CMD} status --change {change_name} --json", cwd=BASE_DIR)
@@ -548,12 +1332,13 @@ async def run_feature_pipeline(change_name: str, prompt: str, test_filter: str =
         run_cmd(f"{OPENSPEC_CMD} new change {change_name}", cwd=BASE_DIR)
     else:
         print(f"  [OK] OpenSpec change '{change_name}' is active.")
-        
+
     # 3. Formulate enriched directives
     print("\n>>> Phase 3: Constructing Enriched Subagent Task Directives...")
     backend_prompt = enrich_backend_prompt(prompt, change_name)
-    frontend_prompt = enrich_frontend_prompt(prompt, change_name)
-    
+    resolved_track = detect_ui_track(change_name, prompt) if track == "auto" else track
+    frontend_prompt = enrich_frontend_prompt(prompt, change_name, track=resolved_track)
+
     # 4. Parallel Dispatch
     print("\n>>> Phase 4: Launching Concurrent Workers in Isolated Worktrees (agx run)...")
     tasks = [
@@ -561,26 +1346,26 @@ async def run_feature_pipeline(change_name: str, prompt: str, test_filter: str =
         run_agent_task("frontend-engineer", frontend_prompt, AGENTS["frontend-engineer"]["worktree"]),
     ]
     results = await asyncio.gather(*tasks)
-    
+
     print("\n" + "=" * 70)
     print("  Workers Completed Execution")
     print("=" * 70)
     for r in results:
         print(f"[{r['agent'].upper()}] Exit Code: {r['returncode']}")
-        
+
     # 5. Review PR diffs
     print("\n>>> Phase 5: Team Lead PR Review (agx review)...")
     review_diffs()
-    
+
     # 6. Test Gate
     filter_target = test_filter or change_name.replace("-", "").replace("_", "")
     print(f"\n>>> Phase 6: Automated Test Suite Gate (Filter: '{filter_target}')...")
     test_code = run_tests(filter_target)
-    
+
     if test_code != 0:
         print("\n[WARNING] Tests failed or target tests not yet present on main branch.")
         print("Lead will proceed with integration if branch diffs are verified.")
-        
+
     # 7. Integration
     print("\n>>> Phase 7: Integrating Worker Branches into main (agx integrate)...")
     integrated = integrate_branches(filter_target)
@@ -595,14 +1380,14 @@ async def run_feature_pipeline(change_name: str, prompt: str, test_filter: str =
         run_visual_qa(url=visual_qa_url, output_dir=vqa_out)
     else:
         print("\n>>> Phase 8: Skipping automated browser screenshot capture (no --visual-qa-url provided).")
-        
+
     # 9. Archive OpenSpec Change
     if not skip_archive:
         print("\n>>> Phase 9: Archiving OpenSpec Change...")
         archive_change(change_name)
     else:
         print("\n>>> Phase 9: Skipping OpenSpec archive as requested.")
-        
+
     # 10. Commit & Push to GitHub
     if not skip_push:
         print("\n>>> Phase 10: Staging & Pushing to GitHub (agx push)...")
@@ -610,7 +1395,7 @@ async def run_feature_pipeline(change_name: str, prompt: str, test_filter: str =
         push_to_github(commit_msg)
     else:
         print("\n>>> Phase 10: Skipping GitHub push as requested.")
-        
+
     print("\n" + "=" * 70)
     print(f"  [SUCCESS] Feature '{change_name}' Pipeline Complete!")
     print("=" * 70 + "\n")
@@ -621,7 +1406,7 @@ def normalize_argv(argv):
     """Normalize shorthand subcommands so 'agx st' -> 'agx status', 'agx vqa' -> 'agx visual-qa', etc."""
     if len(argv) < 2:
         return argv
-    
+
     aliases = {
         "st": "status",
         "run": "run-parallel",
@@ -639,11 +1424,11 @@ def normalize_argv(argv):
         "bundle": "export",
         "pack": "export",
     }
-    
+
     cmd = argv[1].lower()
     if cmd in aliases:
         argv[1] = aliases[cmd]
-        
+
     return argv
 
 
@@ -654,29 +1439,39 @@ async def main_async():
         description=f"Agentix (agx) — Universal Multi-Agent Orchestrator for {PROJECT_NAME}"
     )
     subparsers = parser.add_subparsers(dest="action", help="Action to execute")
-    
+
     # Init
     subparsers.add_parser("init", help="Initialize git worktrees, branches, and configuration for this workspace")
 
     # Status (aliases: st)
     subparsers.add_parser("status", help="Show worktree and agent statuses (alias: st)")
-    
+
     # Sync
     subparsers.add_parser("sync", help="Synchronize all worktrees with main")
-    
+
     # Dispatch single agent (aliases: d)
     dispatch_p = subparsers.add_parser("dispatch", help="Dispatch task to a specific worker (alias: d)")
     dispatch_p.add_argument("-a", "--agent", required=True, choices=["backend-engineer", "frontend-engineer", "team-lead", "design-engineer", "visual-qa"])
     dispatch_p.add_argument("-p", "--prompt", required=True, help="Task prompt for the agent")
-    
+    dispatch_p.add_argument("--tier", default="", choices=["", "heavy", "balanced", "fast", "lite"], help="Model/effort tier preset")
+    dispatch_p.add_argument("--model", default="", help="Explicit agy model ID override")
+    dispatch_p.add_argument("--effort", default="", help="Explicit reasoning effort override (low|medium|high)")
+    dispatch_p.add_argument("--disable-slash-commands", action="store_true", help="Disable slash command expansion to save tokens")
+
     # Parallel dispatch (aliases: run, parallel)
     parallel_p = subparsers.add_parser("run-parallel", help="Dispatch concurrent tasks to backend & frontend workers (alias: run)")
     parallel_p.add_argument("-b", "--backend", required=True, help="Task prompt for backend-engineer")
     parallel_p.add_argument("-f", "--frontend", required=True, help="Task prompt for frontend-engineer")
-    
+    parallel_p.add_argument("--tier", default="", choices=["", "heavy", "balanced", "fast", "lite"], help="Optional model tier preset")
+
+    # Codebase map & modular spec splitter
+    subparsers.add_parser("map", help="Generate/refresh compact .agentix/CODEBASE_MAP.md index (0 LLM tokens)")
+    specs_p = subparsers.add_parser("specs", help="Split project requirements markdown into .agentix/specs/ priority files")
+    specs_p.add_argument("--source", default="", help="Optional path to requirements markdown file")
+
     # Review (aliases: diff)
     subparsers.add_parser("review", help="Inspect git diff across agent branches (alias: diff)")
-    
+
     # Self-test
     subparsers.add_parser("self-test", help="Run comprehensive automated test suite for Agentix Orchestrator")
 
@@ -684,8 +1479,6 @@ async def main_async():
     export_p = subparsers.add_parser("export", help="Export clean production package stripping all agent & orchestration files (alias: bundle)")
     export_p.add_argument("-o", "--output", default="", help="Output zip or directory path")
     export_p.add_argument("--dir", action="store_true", help="Export as directory instead of zip archive")
-
-    # Self-test
 
     # Test (aliases: t)
     test_p = subparsers.add_parser("test", help="Run automated test suite (alias: t)")
@@ -697,60 +1490,93 @@ async def main_async():
     vqa_p.add_argument("-u", "--url", default="", help="Target webpage URL (e.g. http://127.0.0.1:8000/classes)")
     vqa_p.add_argument("--file", default="", help="Target local HTML file")
     vqa_p.add_argument("-o", "--output", default="", help="Output directory for screenshots")
-    
+
     # Integrate (aliases: merge)
     integrate_p = subparsers.add_parser("integrate", help="Integrate reviewed agent branches into main (alias: merge)")
     integrate_p.add_argument("-f", "--filter", default="", help="Filter test case or class name during gate check")
-    
+
     # Archive
     archive_p = subparsers.add_parser("archive", help="Archive a completed OpenSpec change")
     archive_p.add_argument("-c", "--change", required=True, help="Name of the change to archive")
-    
+
     # Push (aliases: p)
-    push_p = subparsers.add_parser("push", help="Commit and push changes to GitHub following gitcommit.md (alias: p)")
-    push_p.add_argument("-m", "--message", required=True, help="Conventional commit message")
-    
+    push_p = subparsers.add_parser("push", help="Commit and push changes to 'dev' branch directly or with optional message (alias: p)")
+    push_p.add_argument("positional_message", nargs="?", default="", help="Optional conventional commit message")
+    push_p.add_argument("-m", "--message", default="", help="Optional conventional commit message")
+
     # Pipeline / Auto (aliases: auto)
     pipeline_p = subparsers.add_parser("pipeline", help="Execute full autonomous feature development pipeline (alias: auto)")
     pipeline_p.add_argument("-c", "--change", required=True, help="OpenSpec change name (kebab-case)")
     pipeline_p.add_argument("-p", "--prompt", required=True, help="Detailed feature requirements prompt")
     pipeline_p.add_argument("-f", "--filter", default="", help="Test filter name")
     pipeline_p.add_argument("-u", "--visual-qa-url", default="", help="URL to perform visual QA against (Gate 6)")
+    pipeline_p.add_argument("--micro", action="store_true", default=True, help="Use token-optimized micro-session planner + tiered wave slices (default)")
+    pipeline_p.add_argument("--classic", action="store_true", help="Disable micro-sessions and run legacy 2-worker mode")
+    pipeline_p.add_argument("--track", default="auto", choices=["auto", "admin", "public"], help="UI track (admin avoids public ui-refactor bloat)")
+    pipeline_p.add_argument("--spec", default="", help="Explicit spec file path for micro-session planner")
     pipeline_p.add_argument("--skip-archive", action="store_true", help="Skip OpenSpec archive")
-    pipeline_p.add_argument("--skip-push", action="store_true", help="Skip GitHub push")
-    
+    pipeline_p.add_argument("--push", action="store_true", help="Push to GitHub (disabled by default until /agx-push)")
+    pipeline_p.add_argument("--skip-push", action="store_true", help="Skip GitHub push (default behavior)")
+
+    # Micro-Session Pipeline shortcut (agx micro)
+    micro_p = subparsers.add_parser("micro", help="Execute token-optimized autonomous micro-session pipeline")
+    micro_p.add_argument("-c", "--change", required=True, help="Change or module slug (kebab-case)")
+    micro_p.add_argument("-p", "--prompt", required=True, help="Feature or Priority requirement prompt")
+    micro_p.add_argument("-f", "--filter", default="", help="Test filter name")
+    micro_p.add_argument("-u", "--visual-qa-url", default="", help="Optional URL for Visual QA")
+    micro_p.add_argument("--track", default="auto", choices=["auto", "admin", "public"], help="UI track")
+    micro_p.add_argument("--spec", default="", help="Explicit spec file path")
+    micro_p.add_argument("--skip-archive", action="store_true", help="Skip OpenSpec archive")
+    micro_p.add_argument("--push", action="store_true", help="Push to GitHub (disabled by default)")
+    micro_p.add_argument("--skip-push", action="store_true", help="Skip GitHub push (default behavior)")
+
     args = parser.parse_args()
-    
+
     if args.action == "init":
         init_orchestration()
 
     elif args.action == "status" or not args.action:
         show_status()
-        
+
     elif args.action == "sync":
         sync_worktrees()
-        
+
+    elif args.action == "map":
+        generate_codebase_map()
+
+    elif args.action == "specs":
+        src = Path(args.source) if getattr(args, "source", "") else None
+        split_requirements_specs(source_path=src)
+
     elif args.action == "dispatch":
         cfg = AGENTS[args.agent]
         wt = cfg["worktree"]
         if not wt.exists():
             print(f"[ERROR] Worktree '{wt}' does not exist.")
             sys.exit(1)
-            
-        res = await run_agent_task(args.agent, args.prompt, wt)
+
+        res = await run_agent_task(
+            args.agent,
+            args.prompt,
+            wt,
+            model=args.model,
+            effort=args.effort,
+            tier=args.tier,
+            disable_slash_commands=args.disable_slash_commands,
+        )
         print("\n--- Worker Output ---")
         print(res["stdout"])
         if res["stderr"]:
             print("\n--- Errors / Diagnostics ---")
             print(res["stderr"])
-            
+
     elif args.action == "run-parallel":
         print("[AGENTIX] Spawning concurrent workers in parallel worktrees...")
         tasks = [
-            run_agent_task("backend-engineer", args.backend, AGENTS["backend-engineer"]["worktree"]),
-            run_agent_task("frontend-engineer", args.frontend, AGENTS["frontend-engineer"]["worktree"]),
+            run_agent_task("backend-engineer", args.backend, AGENTS["backend-engineer"]["worktree"], tier=args.tier),
+            run_agent_task("frontend-engineer", args.frontend, AGENTS["frontend-engineer"]["worktree"], tier=args.tier),
         ]
-        
+
         results = await asyncio.gather(*tasks)
         print("\n" + "=" * 70)
         print("  Parallel Worker Execution Complete")
@@ -758,10 +1584,10 @@ async def main_async():
         for r in results:
             print(f"\n[RESULT: {r['agent'].upper()}] Worktree: {r['worktree']}")
             print(r["stdout"][:500] + ("..." if len(r["stdout"]) > 500 else ""))
-            
+
     elif args.action == "review":
         review_diffs()
-        
+
     elif args.action == "self-test":
         run_tests(self_test=True)
 
@@ -774,27 +1600,50 @@ async def main_async():
 
     elif args.action == "visual-qa":
         run_visual_qa(url=args.url, file_path=args.file, output_dir=args.output)
-        
+
     elif args.action == "integrate":
-        integrate_branches(args.filter)
-        
+        ok = integrate_branches(args.filter)
+        if not ok:
+            sys.exit(1)
+
     elif args.action == "archive":
         archive_change(args.change)
-        
+
     elif args.action == "push":
-        push_to_github(args.message)
-        
+        ok = push_to_github(args.message or args.positional_message)
+        if not ok:
+            sys.exit(1)
+
     elif args.action == "pipeline":
+        use_micro = (not args.classic) and args.micro
         await run_feature_pipeline(
             change_name=args.change,
             prompt=args.prompt,
             test_filter=args.filter,
             visual_qa_url=args.visual_qa_url,
             skip_archive=args.skip_archive,
-            skip_push=args.skip_push
+            skip_push=(not args.push) or args.skip_push,
+            micro=use_micro,
+            track=args.track,
+            spec_file=args.spec,
+        )
+
+    elif args.action == "micro":
+        await run_micro_pipeline(
+            change_name=args.change,
+            prompt=args.prompt,
+            spec_file=args.spec,
+            test_filter=args.filter,
+            track=args.track,
+            visual_qa_url=args.visual_qa_url,
+            skip_archive=args.skip_archive,
+            skip_push=(not args.push) or args.skip_push,
         )
 
 
-if __name__ == "__main__":
+def main():
     asyncio.run(main_async())
 
+
+if __name__ == "__main__":
+    main()
