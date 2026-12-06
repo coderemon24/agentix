@@ -690,6 +690,7 @@ def integrate_branches(test_filter=""):
     for branch, label, scope in [
         ("agent/backend", "Backend", "backend"),
         ("agent/frontend", "Frontend", "frontend"),
+        ("orchestration/lead", "Lead", "lead"),
     ]:
         has_branch = run_cmd(f"git show-ref --verify --quiet refs/heads/{branch}", cwd=BASE_DIR).returncode == 0
         if not has_branch:
@@ -789,19 +790,26 @@ def validate_commit_message(commit_message: str) -> str:
     return msg
 
 
-def generate_commit_message() -> str:
+def generate_commit_message(cwd=None, default_scope: str = "") -> str:
     """Generate a clean Conventional Commit message from currently staged files."""
-    diff_res = run_cmd("git diff --cached --name-only", cwd=BASE_DIR)
+    target_dir = cwd or BASE_DIR
+    diff_res = run_cmd("git diff --cached --name-only", cwd=target_dir)
     files = [line.strip() for line in diff_res.stdout.splitlines() if line.strip()]
 
     if not files:
-        return "chore(repo): sync repository state"
+        scope = default_scope or "repo"
+        return f"chore({scope}): sync repository state"
+
+    if default_scope == "backend":
+        return "feat(backend): update backend modules, routes, and tests"
+    if default_scope == "frontend":
+        return "feat(frontend): update UI views, components, and client assets"
 
     has_views = any(f.startswith("resources/views/") or f.startswith("public/assets/") for f in files)
     has_backend = any(f.startswith(("app/", "database/", "routes/")) for f in files)
     has_tests = any(f.startswith("tests/") for f in files)
     has_docs = any(f.startswith("openspec/") or f.endswith(".md") for f in files)
-    has_tooling = any(f in ("scripts/agx.py", "agx", "agx.cmd", "agentix", "agentix.cmd", ".cursorrules") for f in files)
+    has_tooling = any(f in ("scripts/agx.py", "scripts/orchestrator.py", "bin/agx.js", ".cursorrules") for f in files)
 
     if has_views and has_backend:
         return "feat(portal): update frontend views and backend modules"
@@ -818,9 +826,63 @@ def generate_commit_message() -> str:
     return "chore(repo): update project files"
 
 
+def _commit_and_push_branch(worktree_dir: Path, branch_name: str, scope: str, explicit_msg: str, has_origin: bool) -> bool:
+    """Stage, validate/commit, and push a worker branch in its worktree if dirty or ahead."""
+    if not worktree_dir.exists():
+        return True
+
+    cur_branch = run_cmd("git branch --show-current", cwd=worktree_dir).stdout.strip()
+    if cur_branch != branch_name:
+        co_res = run_cmd(f"git checkout {branch_name}", cwd=worktree_dir)
+        if co_res.returncode != 0:
+            print(f"  [FAIL] Could not switch '{worktree_dir}' to '{branch_name}':\n{co_res.stderr or co_res.stdout}")
+            return False
+
+    run_cmd("git add -A", cwd=worktree_dir)
+    has_staged = run_cmd("git diff --cached --quiet", cwd=worktree_dir).returncode != 0
+    committed = False
+    if has_staged:
+        raw_msg = explicit_msg if explicit_msg else generate_commit_message(cwd=worktree_dir, default_scope=scope)
+        try:
+            final_msg = validate_commit_message(raw_msg)
+        except ValueError as exc:
+            print(f"  [ERROR] ({branch_name}) {exc}")
+            return False
+
+        safe_msg = final_msg.replace('"', '\\"')
+        c_res = run_cmd(f'git commit -m "{safe_msg}"', cwd=worktree_dir)
+        if c_res.returncode != 0:
+            print(f"  [FAIL] Commit failed on '{branch_name}':\n{c_res.stderr or c_res.stdout}")
+            return False
+        print(f"  [OK] Local commit created on '{branch_name}': {final_msg}")
+        committed = True
+
+    if not has_origin:
+        if committed:
+            print(f"  [INFO] No 'origin' remote; local commit ready on '{branch_name}'.")
+        return True
+
+    # Push if we just committed, or if local branch has unpushed commits ahead of origin or main
+    remote_ref = f"refs/remotes/origin/{branch_name}"
+    has_remote_branch = run_cmd(f"git show-ref --verify --quiet {remote_ref}", cwd=worktree_dir).returncode == 0
+    if has_remote_branch:
+        ahead_count = int(run_cmd(f"git rev-list --count origin/{branch_name}..{branch_name}", cwd=worktree_dir).stdout.strip() or "0")
+    else:
+        ahead_count = int(run_cmd(f"git rev-list --count main..{branch_name}", cwd=worktree_dir).stdout.strip() or "0")
+
+    if committed or ahead_count > 0:
+        print(f"  -> Pushing '{branch_name}' to origin/{branch_name}...")
+        p_res = run_cmd(f"git push -u origin {branch_name}", cwd=worktree_dir)
+        if p_res.returncode != 0:
+            print(f"  [FAIL] Push failed on '{branch_name}':\n{p_res.stderr or p_res.stdout}")
+            return False
+        print(f"  [OK] Pushed '{branch_name}' to origin/{branch_name}.")
+    return True
+
+
 def push_to_github(commit_message: str = ""):
-    """Ensure 'dev' branch exists, stage changes, commit with Conventional Commit, and push to origin/dev."""
-    print("[AGENTIX] Preparing GitHub push to 'dev' (agx push)...")
+    """Commit & push worker branches (agent/backend, agent/frontend) and root 'dev' changes."""
+    print("[AGENTIX] Preparing GitHub push (agx push)...")
 
     explicit_msg = commit_message.strip() if commit_message and commit_message.strip() else ""
     if explicit_msg:
@@ -830,46 +892,58 @@ def push_to_github(commit_message: str = ""):
             print(f"  [ERROR] {exc}")
             return False
 
-    cur_branch = run_cmd("git branch --show-current", cwd=BASE_DIR).stdout.strip()
-    if cur_branch != "dev":
-        has_dev = run_cmd("git show-ref --verify --quiet refs/heads/dev", cwd=BASE_DIR).returncode == 0
-        if has_dev:
-            print(f"  -> Switching from '{cur_branch}' to existing 'dev' branch...")
-            co_res = run_cmd("git checkout dev", cwd=BASE_DIR)
-        else:
-            print(f"  -> Branch 'dev' not found; creating 'dev' from '{cur_branch or 'HEAD'}'...")
-            co_res = run_cmd("git checkout -b dev", cwd=BASE_DIR)
-        if co_res.returncode != 0:
-            print(f"  [FAIL] Could not switch to 'dev' branch:\n{co_res.stderr or co_res.stdout}")
-            return False
+    has_origin = run_cmd("git remote get-url origin", cwd=BASE_DIR).returncode == 0
 
-    run_cmd("git add -A", cwd=BASE_DIR)
-    has_staged = run_cmd("git diff --cached --quiet", cwd=BASE_DIR).returncode != 0
-    if has_staged:
-        raw_msg = explicit_msg if explicit_msg else generate_commit_message()
-        try:
-            final_msg = validate_commit_message(raw_msg)
-        except ValueError as exc:
-            print(f"  [ERROR] {exc}")
-            return False
+    # 1. Commit & push backend and frontend worker branches in their own worktrees
+    for agent_key, scope in [("backend-engineer", "backend"), ("frontend-engineer", "frontend")]:
+        cfg = AGENTS.get(agent_key)
+        if cfg:
+            ok = _commit_and_push_branch(cfg["worktree"], cfg["branch"], scope, explicit_msg, has_origin)
+            if not ok:
+                return False
 
-        safe_msg = final_msg.replace('"', '\\"')
-        c_res = run_cmd(f'git commit -m "{safe_msg}"', cwd=BASE_DIR)
-        if c_res.returncode != 0:
-            print(f"  [FAIL] Commit failed:\n{c_res.stderr or c_res.stdout}")
-            return False
-        print(f"  [OK] Local commit created on 'dev': {final_msg}")
-    else:
-        print("  [INFO] Working tree clean; pushing existing local commits on 'dev'.")
+    # 2. Handle root workspace changes on 'dev' branch (if dirty or dev already exists)
+    root_dirty = bool(run_cmd("git status --porcelain", cwd=BASE_DIR).stdout.strip())
+    has_dev = run_cmd("git show-ref --verify --quiet refs/heads/dev", cwd=BASE_DIR).returncode == 0
+    if root_dirty or has_dev:
+        cur_branch = run_cmd("git branch --show-current", cwd=BASE_DIR).stdout.strip()
+        if cur_branch != "dev":
+            if has_dev:
+                print(f"  -> Switching from '{cur_branch}' to existing 'dev' branch...")
+                co_res = run_cmd("git checkout dev", cwd=BASE_DIR)
+            else:
+                print(f"  -> Branch 'dev' not found; creating 'dev' from '{cur_branch or 'HEAD'}'...")
+                co_res = run_cmd("git checkout -b dev", cwd=BASE_DIR)
+            if co_res.returncode != 0:
+                print(f"  [FAIL] Could not switch to 'dev' branch:\n{co_res.stderr or co_res.stdout}")
+                return False
 
-    print("  -> Pushing to origin dev...")
-    p_res = run_cmd("git push -u origin dev", cwd=BASE_DIR)
-    if p_res.returncode == 0:
-        print("  [SUCCESS] All changes pushed to origin/dev. Review and run 'agx merge' to deploy to main.")
-        return True
-    else:
-        print(f"  [FAIL] Push failed:\n{p_res.stderr or p_res.stdout}")
-        return False
+        run_cmd("git add -A", cwd=BASE_DIR)
+        has_staged = run_cmd("git diff --cached --quiet", cwd=BASE_DIR).returncode != 0
+        if has_staged:
+            raw_msg = explicit_msg if explicit_msg else generate_commit_message(cwd=BASE_DIR)
+            try:
+                final_msg = validate_commit_message(raw_msg)
+            except ValueError as exc:
+                print(f"  [ERROR] {exc}")
+                return False
+
+            safe_msg = final_msg.replace('"', '\\"')
+            c_res = run_cmd(f'git commit -m "{safe_msg}"', cwd=BASE_DIR)
+            if c_res.returncode != 0:
+                print(f"  [FAIL] Commit failed:\n{c_res.stderr or c_res.stdout}")
+                return False
+            print(f"  [OK] Local commit created on 'dev': {final_msg}")
+
+        if has_origin:
+            print("  -> Pushing to origin dev...")
+            p_res = run_cmd("git push -u origin dev", cwd=BASE_DIR)
+            if p_res.returncode != 0:
+                print(f"  [FAIL] Push failed:\n{p_res.stderr or p_res.stdout}")
+                return False
+
+    print("  [SUCCESS] Push complete. Run 'agx merge' when ready to merge all branches into 'main'.")
+    return True
 
 
 EXPORT_EXCLUDE_NAMES = {
