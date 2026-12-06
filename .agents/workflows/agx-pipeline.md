@@ -22,6 +22,7 @@ description: "Autonomous End-to-End Multi-Agent Feature Development (Token-Optim
 4. **Targeted Tests, Visual QA & Integration:**
    - Iterate with `php artisan test --filter=<ModuleTest>` (fix failures with a targeted micro-session).
    - Run `agx vqa -u http://127.0.0.1:8000/<route>` only when UI changed; run the `unslop` signs audit (`references/signs.md`) on public UI.
+   - *(Optional, opt-in)* Run `agx qa -c <change-name> -u http://127.0.0.1:8000/<route>` (or pass `--qa` / `--qa-url`) when you want independent `sqa-engineer` contract, RBAC/security, and E2E verification.
    - Merge worktree branches if used (`agx integrate -f <ModuleTest>`), archive OpenSpec (`openspec.cmd archive <change-name> --yes`), and refresh `python scripts/agx.py map`.
 5. **Strict `agx push` Gate:**
    - NEVER run `git add`, `git commit`, or `git push` automatically. Wait for explicit `agx push` / `/agx-push`.

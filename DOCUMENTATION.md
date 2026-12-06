@@ -35,6 +35,7 @@ your-project/
 │   ├── docs/                         # DOCUMENTATION.md, ui-refactor.md, UI-Mandatory.md, etc.
 │   ├── specs/                        # Split priority specs (`agx specs`)
 │   ├── plans/                        # Micro-session contracts & slice plans
+│   ├── qa/                           # SQA reports (QA_REPORT.md) & E2E smoke JSON
 │   └── visual-qa/screenshots/        # Playwright captures (375px / 768px / 1440px)
 ├── .claude/CLAUDE.md                 # Claude Code rules
 ├── .cursor/rules/agentix.mdc         # Cursor rules
@@ -58,8 +59,12 @@ flowchart TD
     E --> F
     F --> G{"UI Changed?"}
     G -- Yes --> H["6. Visual QA: agx vqa -u URL<br/>(375px / 768px / 1440px + unslop)"]
-    G -- No --> I["7. Save to dev: agx push"]
+    F --> Q{"Run SQA? (opt-in)"}
+    Q -- "--qa / agx qa" --> S["6b. Functional SQA: agx qa<br/>(Contract, RBAC, E2E Smoke, QA_REPORT.md)"]
+    Q -- Skip --> I["7. Save to dev: agx push"]
+    G -- No --> I
     H --> I
+    S --> I
     I --> J["8. Release Gate: agx merge -f Filter<br/>(Merges to main + runs tests + pushes)"]
 ```
 
@@ -72,7 +77,7 @@ flowchart TD
 
 ---
 
-## 3. The 5 Specialized Agents
+## 3. The 6 Specialized Agents
 
 | Agent | Workspace & Branch | Owns | Prohibited |
 | :--- | :--- | :--- | :--- |
@@ -81,6 +86,7 @@ flowchart TD
 | **`backend-engineer`** | `../<project>-backend` (`agent/backend`) | `app/`, `database/`, `routes/`, `tests/` | Never edits `resources/views/` |
 | **`frontend-engineer`** | `../<project>-frontend` (`agent/frontend`) | `resources/views/`, `public/assets/` | Never edits PHP models or DB |
 | **`visual-qa`** | Root (`main`) | Playwright screenshots & UI audits | Never edits app business logic |
+| **`sqa-engineer`** | Root (`main`) | Contract, RBAC/security, E2E smoke & `QA_REPORT.md` | Never edits production app/UI code |
 
 ---
 
@@ -145,6 +151,7 @@ Runs the **token-optimized autonomous micro-session pipeline**: syncs worktrees,
 - `-p, --prompt <text>` *(required)*: Requirement description.
 - `-f, --filter <name>`: Test filter (e.g. `CategoryTest`).
 - `-u, --visual-qa-url <url>`: Run Playwright Visual QA after integration.
+- `--qa` / `--qa-url <url>`: Opt-in post-integration SQA Gate (`sqa-engineer` + E2E smoke).
 - `--track <auto|admin|public>`: Choose Admin Blade track (lean Bootstrap/admin layout) or Public track (`ui-refactor.md` + `unslop`).
 - `--spec <path>`: Explicit spec file path.
 - `--skip-archive`: Skip archiving the OpenSpec change.
@@ -171,7 +178,7 @@ agx run -b "Add ReportCardController and API tests" -f "Build report card Blade 
 
 #### `agx dispatch` *(alias: `agx d`)*
 Sends a targeted task or bug-fix prompt to a single agent in its worktree.
-- `-a, --agent <name>` *(required)*: `backend-engineer`, `frontend-engineer`, `team-lead`, `design-engineer`, or `visual-qa`.
+- `-a, --agent <name>` *(required)*: `backend-engineer`, `frontend-engineer`, `team-lead`, `design-engineer`, `visual-qa`, or `sqa-engineer`.
 - `-p, --prompt <text>` *(required)*: Prompt for the agent.
 - `--tier <heavy|balanced|fast|lite>`: Model/effort preset.
 - `--model <id>` / `--effort <low|medium|high>`: Explicit model or reasoning effort override.
@@ -210,6 +217,18 @@ agx t -f ArticleTest
 Runs Agentix's complete automated test suite (CLI parser, config, prompt enrichment, production export, workspace layout, Git worktrees, pipeline simulation, and Playwright screenshot capture).
 ```bash
 agx self-test
+```
+
+#### `agx qa` *(alias: `agx sqa`)*
+Runs independent **functional SQA** checks on demand: Playwright E2E smoke (HTTP status, `console.error`, uncaught `pageerror`, `5xx` responses, horizontal overflow, dead `#` links), targeted project tests, and/or dispatches `sqa-engineer` to write `.agentix/qa/<change>/QA_REPORT.md`.
+- `-u, --url <url>`: Target URL for Playwright functional E2E smoke check.
+- `--file <path>`: Local HTML file for Playwright functional smoke check.
+- `-f, --filter <name>`: Run targeted project test filter.
+- `-c, --change <slug>`: Dispatch `sqa-engineer` to audit the change against `contract.json`.
+- `--strict`: Fail smoke check on dead `#` links as well.
+```bash
+agx qa -u http://127.0.0.1:8000/dashboard
+agx qa -c p03-categories -u http://127.0.0.1:8000/admin/categories -f CategoryTest
 ```
 
 #### `agx visual-qa` *(alias: `agx vqa`)*
