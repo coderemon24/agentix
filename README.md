@@ -97,7 +97,7 @@ Agentix commands are short, developer-friendly, and support 1-letter aliases:
 | `agx test -f <filter>` | **`agx t -f <filter>`** | Executes automated test suite with optional filter. |
 | `agx qa [-u <URL>] [-c <name>]` | **`agx sqa`** | Runs on-demand Playwright E2E smoke, tests, and `sqa-engineer` audit. |
 | `agx visual-qa -u <URL>` | **`agx vqa -u <URL>`** | Launches Playwright and captures 375px, 768px, 1440px screenshots. |
-| `agx integrate -f <filter>` | **`agx merge -f <filter>`** | Merges verified worker branches into `main` after test gates pass. |
+| `agx integrate [branches...] -f <filter>` | **`agx merge [all \| <branch>...] -f <filter>`** | Merges selected branches (or `all` branches) into `main` after test gates pass. |
 | `agx push -m "<message>"` | **`agx p -m "<msg>"`** | Formulates Conventional Commit and pushes to `origin main`. |
 | `agx pipeline -c <name> -p "..."` | **`agx auto -c <name> -p "..."`** | **Single-Command Super Flow**: sync → code → review → test → vqa → merge → push. |
 | `agx dispatch -a <agent> -p "..."` | **`agx d -a <agent> -p "..."`** | Sends targeted prompt or fix to a specific worker. |

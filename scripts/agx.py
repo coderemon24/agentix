@@ -666,8 +666,104 @@ def review_diffs():
     print("=" * 70)
 
 
-def integrate_branches(test_filter=""):
-    """Integrate reviewed branches (worker branches / dev) into main, run tests, and push main if origin exists."""
+def _parse_merge_branch_args(branches):
+    """Flatten branch arguments and split comma-separated branch lists."""
+    if not branches:
+        return []
+    if isinstance(branches, str):
+        branches = [branches]
+    tokens = []
+    for item in branches:
+        if not item:
+            continue
+        for part in str(item).split(","):
+            cleaned = part.strip()
+            if cleaned:
+                tokens.append(cleaned)
+    return tokens
+
+
+def _resolve_merge_targets(branches=None):
+    """Resolve requested branch names/aliases (or 'all') into (branch, label, scope) tuples."""
+    backend_branch = AGENTS.get("backend-engineer", {}).get("branch", "agent/backend")
+    frontend_branch = AGENTS.get("frontend-engineer", {}).get("branch", "agent/frontend")
+    lead_branch = AGENTS.get("team-lead", {}).get("branch", "orchestration/lead")
+
+    canonical = [
+        (backend_branch, "Backend", "backend"),
+        (frontend_branch, "Frontend", "frontend"),
+        (lead_branch, "Lead", "lead"),
+        ("dev", "dev", "release"),
+    ]
+    alias_map = {
+        "backend": backend_branch,
+        "backend-engineer": backend_branch,
+        backend_branch.lower(): backend_branch,
+        "frontend": frontend_branch,
+        "frontend-engineer": frontend_branch,
+        frontend_branch.lower(): frontend_branch,
+        "lead": lead_branch,
+        "team-lead": lead_branch,
+        lead_branch.lower(): lead_branch,
+        "dev": "dev",
+    }
+    meta_map = {branch: (label, scope) for branch, label, scope in canonical}
+
+    refs_res = run_cmd("git for-each-ref --format=%(refname:short) refs/heads", cwd=BASE_DIR)
+    local_branches = [line.strip() for line in refs_res.stdout.splitlines() if line.strip()]
+    local_set = set(local_branches)
+
+    tokens = _parse_merge_branch_args(branches)
+    if not tokens:
+        return [(b, label, scope) for b, label, scope in canonical if b in local_set], None
+
+    has_all = any(t.lower() == "all" for t in tokens)
+    resolved_names = []
+    seen = set()
+
+    def _add_target(name: str):
+        if name not in seen:
+            seen.add(name)
+            resolved_names.append(name)
+
+    if has_all:
+        for b, _, _ in canonical:
+            if b in local_set:
+                _add_target(b)
+        for b in sorted(local_branches):
+            if b != "main":
+                _add_target(b)
+
+    for token in tokens:
+        if token.lower() == "all":
+            continue
+        if any(ch in token for ch in ('"', "'", "\n", "\r")) or any(ch.isspace() for ch in token):
+            return [], f"Invalid branch name '{token}'."
+        candidate = alias_map.get(token.lower(), token)
+        if candidate == "main":
+            return [], "Cannot merge 'main' into itself. Specify source branch(es) or 'all'."
+        is_local = candidate in local_set
+        is_remote = (
+            candidate.startswith("origin/")
+            and run_cmd(f'git show-ref --verify --quiet "refs/remotes/{candidate}"', cwd=BASE_DIR).returncode == 0
+        )
+        if not is_local and not is_remote:
+            available = ", ".join(b for b in local_branches if b != "main") or "(none)"
+            return [], (
+                f"Branch '{token}' (resolved: '{candidate}') does not exist locally. "
+                f"Available source branches: {available}"
+            )
+        _add_target(candidate)
+
+    targets = [
+        (branch, *meta_map.get(branch, (branch, "merge")))
+        for branch in resolved_names
+    ]
+    return targets, None
+
+
+def integrate_branches(test_filter="", branches=None):
+    """Integrate selected or all branches into main, run tests, and push main if origin exists."""
     print("=" * 70)
     print("  Agentix: Integrating & Deploying to main (agx merge)")
     print("=" * 70)
@@ -681,6 +777,11 @@ def integrate_branches(test_filter=""):
         print("[ERROR] Working tree has uncommitted changes. Run 'agx push' first to commit them.")
         return False
 
+    targets, err = _resolve_merge_targets(branches)
+    if err:
+        print(f"[ERROR] {err}")
+        return False
+
     cur_branch = run_cmd("git branch --show-current", cwd=BASE_DIR).stdout.strip()
     if cur_branch != "main":
         print(f"Switching from '{cur_branch}' to 'main'...")
@@ -689,42 +790,36 @@ def integrate_branches(test_filter=""):
             print(f"[ERROR] Could not switch to main:\n{co_res.stderr or co_res.stdout}")
             return False
 
-    start_commit = run_cmd("git rev-parse HEAD", cwd=BASE_DIR).stdout.strip()
+    if targets:
+        print("Target branches to integrate into 'main': " + ", ".join(b for b, _, _ in targets))
+    else:
+        print("  [INFO] No source branches found to merge into 'main'.")
 
-    # 1. Integrate worker branches if they exist and have commits ahead of main
-    for branch, label, scope in [
-        ("agent/backend", "Backend", "backend"),
-        ("agent/frontend", "Frontend", "frontend"),
-        ("orchestration/lead", "Lead", "lead"),
-    ]:
-        has_branch = run_cmd(f"git show-ref --verify --quiet refs/heads/{branch}", cwd=BASE_DIR).returncode == 0
-        if not has_branch:
-            continue
-        ahead = int(run_cmd(f"git rev-list --count main..{branch}", cwd=BASE_DIR).stdout.strip() or "0")
+    start_commit = run_cmd("git rev-parse HEAD", cwd=BASE_DIR).stdout.strip()
+    merged_any = False
+
+    for branch, label, scope in targets:
+        ahead = int(run_cmd(f'git rev-list --count "main..{branch}"', cwd=BASE_DIR).stdout.strip() or "0")
         if ahead > 0:
             print(f"Merging {branch} ({ahead} commit(s)) into main...")
-            res = run_cmd(f'git merge {branch} -m "feat({scope}): integrate verified {scope} changes" --no-ff', cwd=BASE_DIR)
+            if branch == "dev":
+                commit_msg = "chore(release): merge reviewed dev changes into main"
+            elif scope in ("backend", "frontend", "lead"):
+                commit_msg = f"feat({scope}): integrate verified {scope} changes"
+            else:
+                commit_msg = f"feat(merge): integrate verified branch {branch} into main"
+
+            res = run_cmd(f'git merge "{branch}" -m "{commit_msg}" --no-ff', cwd=BASE_DIR)
             if res.returncode != 0:
                 run_cmd("git merge --abort", cwd=BASE_DIR)
-                if branch == "agent/frontend":
+                if merged_any:
                     run_cmd(f"git reset --hard {start_commit}", cwd=BASE_DIR)
                 print(f"[ERROR] {label} merge failed:\n{res.stderr or res.stdout}")
                 return False
+            merged_any = True
             print(f"  [OK] {label} merged successfully.")
-
-    # 2. Integrate reviewed dev branch if it exists and has commits ahead of main
-    has_dev = run_cmd("git show-ref --verify --quiet refs/heads/dev", cwd=BASE_DIR).returncode == 0
-    if has_dev:
-        dev_ahead = int(run_cmd("git rev-list --count main..dev", cwd=BASE_DIR).stdout.strip() or "0")
-        if dev_ahead > 0:
-            print(f"Merging dev ({dev_ahead} commit(s)) into main...")
-            d_res = run_cmd('git merge dev -m "chore(release): merge reviewed dev changes into main" --no-ff', cwd=BASE_DIR)
-            if d_res.returncode != 0:
-                print(f"[ERROR] Merge from dev failed:\n{d_res.stderr or d_res.stdout}")
-                return False
-            print("  [OK] Branch 'dev' merged into main successfully.")
         else:
-            print("  [INFO] Branch 'dev' has no new commits ahead of main.")
+            print(f"  [INFO] Branch '{branch}' has no new commits ahead of main.")
 
     print("\nRunning automated test suite gate...")
     t_code = run_tests(test_filter)
@@ -947,7 +1042,7 @@ def push_to_github(commit_message: str = ""):
                 print(f"  [FAIL] Push failed:\n{p_res.stderr or p_res.stdout}")
                 return False
 
-    print("  [SUCCESS] Push complete. Run 'agx merge' when ready to merge all branches into 'main'.")
+    print("  [SUCCESS] Push complete. Run 'agx merge all' (or 'agx merge <branch>...') when ready to merge into 'main'.")
     return True
 
 
@@ -1925,7 +2020,19 @@ async def main_async():
     qa_p.add_argument("--tier", default="balanced", choices=["heavy", "balanced", "fast", "lite"], help="Model tier when dispatching sqa-engineer")
 
     # Integrate (aliases: merge)
-    integrate_p = subparsers.add_parser("integrate", help="Integrate reviewed agent branches into main (alias: merge)")
+    integrate_p = subparsers.add_parser("integrate", help="Integrate selected or all branches into main (alias: merge)")
+    integrate_p.add_argument(
+        "branches",
+        nargs="*",
+        help="Branch name(s) or aliases to merge into main (e.g. all, backend, frontend, lead, dev, or any branch name)",
+    )
+    integrate_p.add_argument(
+        "-b", "--branches",
+        dest="branch_flags",
+        action="append",
+        default=[],
+        help="Branch name or alias to merge into main (repeatable or comma-separated)",
+    )
     integrate_p.add_argument("-f", "--filter", default="", help="Filter test case or class name during gate check")
 
     # Archive
@@ -2070,7 +2177,8 @@ async def main_async():
             sys.exit(exit_code)
 
     elif args.action == "integrate":
-        ok = integrate_branches(args.filter)
+        requested_branches = list(args.branches or []) + list(args.branch_flags or [])
+        ok = integrate_branches(args.filter, branches=requested_branches or None)
         if not ok:
             sys.exit(1)
 
