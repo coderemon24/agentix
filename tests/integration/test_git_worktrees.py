@@ -293,6 +293,71 @@ class TestGitWorktreesIntegration(unittest.TestCase):
         ).stdout
         self.assertIn("refs/heads/main", remote_heads_after)
 
+    def test_integrate_selected_branches_only_merges_specified_targets(self):
+        agx.init_orchestration()
+
+        # Commit on backend
+        (self.backend_wt / "only_backend.php").write_text("<?php // backend", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.backend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(backend): add backend only"], cwd=self.backend_wt, capture_output=True, check=True)
+
+        # Commit on frontend
+        (self.frontend_wt / "only_frontend.html").write_text("<div>frontend</div>", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.frontend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(frontend): add frontend only"], cwd=self.frontend_wt, capture_output=True, check=True)
+
+        # Custom feature branch
+        subprocess.run(["git", "checkout", "-b", "feature/billing", "main"], cwd=self.root_path, capture_output=True, check=True)
+        (self.root_path / "billing.txt").write_text("billing", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(billing): add billing"], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "checkout", "main"], cwd=self.root_path, capture_output=True, check=True)
+
+        # Merge ONLY backend and feature/billing
+        with patch.object(agx, "run_tests", return_value=0):
+            self.assertTrue(agx.integrate_branches(branches=["backend", "feature/billing"]))
+
+        self.assertTrue((self.root_path / "only_backend.php").exists())
+        self.assertTrue((self.root_path / "billing.txt").exists())
+        self.assertFalse((self.root_path / "only_frontend.html").exists(), "frontend should NOT have been merged")
+
+    def test_integrate_all_merges_every_local_branch_including_custom_branches(self):
+        agx.init_orchestration()
+
+        (self.backend_wt / "b.php").write_text("<?php", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.backend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(backend): add b"], cwd=self.backend_wt, capture_output=True, check=True)
+
+        (self.frontend_wt / "f.html").write_text("<p>f</p>", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.frontend_wt, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(frontend): add f"], cwd=self.frontend_wt, capture_output=True, check=True)
+
+        subprocess.run(["git", "checkout", "-b", "feature/custom", "main"], cwd=self.root_path, capture_output=True, check=True)
+        (self.root_path / "custom.txt").write_text("custom", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "feat(custom): add custom"], cwd=self.root_path, capture_output=True, check=True)
+        subprocess.run(["git", "checkout", "main"], cwd=self.root_path, capture_output=True, check=True)
+
+        with patch.object(agx, "run_tests", return_value=0):
+            self.assertTrue(agx.integrate_branches(branches=["all"]))
+
+        self.assertTrue((self.root_path / "b.php").exists())
+        self.assertTrue((self.root_path / "f.html").exists())
+        self.assertTrue((self.root_path / "custom.txt").exists())
+
+    def test_integrate_rejects_unknown_or_self_target_branch(self):
+        agx.init_orchestration()
+        start_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+        self.assertFalse(agx.integrate_branches(branches=["does-not-exist"]))
+        self.assertFalse(agx.integrate_branches(branches=["main"]))
+        end_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=self.root_path, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertEqual(start_head, end_head)
+
 
 if __name__ == "__main__":
     unittest.main()

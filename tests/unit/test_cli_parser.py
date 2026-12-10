@@ -53,6 +53,25 @@ class TestCLIParser(unittest.TestCase):
         self.assertEqual(agx.normalize_argv(["agx", "unknown"]), ["agx", "unknown"])
         self.assertEqual(agx.normalize_argv(["agx", "status"]), ["agx", "status"])
 
+    def test_merge_cli_passes_selected_branches_and_all(self):
+        import asyncio
+        from unittest.mock import patch
+
+        with patch.object(agx, "integrate_branches", return_value=True) as mock_integrate:
+            with patch.object(sys, "argv", ["agx", "merge"]):
+                asyncio.run(agx.main_async())
+            mock_integrate.assert_called_once_with("", branches=None)
+
+        with patch.object(agx, "integrate_branches", return_value=True) as mock_integrate:
+            with patch.object(sys, "argv", ["agx", "merge", "all", "-f", "CategoryTest"]):
+                asyncio.run(agx.main_async())
+            mock_integrate.assert_called_once_with("CategoryTest", branches=["all"])
+
+        with patch.object(agx, "integrate_branches", return_value=True) as mock_integrate:
+            with patch.object(sys, "argv", ["agx", "merge", "backend", "frontend", "-b", "feature/ui"]):
+                asyncio.run(agx.main_async())
+            mock_integrate.assert_called_once_with("", branches=["backend", "frontend", "feature/ui"])
+
 
 if __name__ == "__main__":
     unittest.main()

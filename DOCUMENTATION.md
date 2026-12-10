@@ -259,10 +259,13 @@ agx push -m "feat(categories): add nested category CRUD and tests"
 ```
 
 #### `agx integrate` *(alias: `agx merge`)*
-Switches to `main`, merges any new commits from **`agent/backend`**, **`agent/frontend`**, **`orchestration/lead`**, and **`dev`** into `main`, runs the test gate, and pushes `main` to `origin/main` (when an `origin` remote is configured).
+Switches to `main`, merges selected branches (or all branches via `agx merge all`) into `main`, runs the test gate, and pushes `main` to `origin/main` (when an `origin` remote is configured).
+- `[branches...]` or `-b, --branches <branch>`: Specific branch names/aliases (`backend`, `frontend`, `lead`, `dev`, or any git branch like `feature/billing`) or `all` to merge all local branches into `main`. Omitting branch names merges the default Agentix branches (`agent/backend`, `agent/frontend`, `orchestration/lead`, `dev`).
 - `-f, --filter <name>`: Filter test suite run during the integration gate.
 ```bash
-agx merge -f CategoryTest
+agx merge all
+agx merge backend frontend -f CategoryTest
+agx merge feature/billing
 ```
 
 #### `agx export` *(aliases: `agx bundle`, `agx pack`)*
